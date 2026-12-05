@@ -1,7 +1,7 @@
 {
   "name": "@payments/pay",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "M.O.B.I.™ Payments & Cashier — terminal satélite de pagos y caja (SPEC-WPAY1)",
   "author": "M.O.B.I.™",
   "type": "module",
@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@payments/common": "workspace:*",
+    "@wearemobi/pay": "^0.1.0",
     "lucide-react": "^1.75.0",
     "openapi-fetch": "^0.13.4",
     "react": "^19.0.0",

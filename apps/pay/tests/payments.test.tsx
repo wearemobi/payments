@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OrderQueuePanel from "../src/components/pay/OrderQueuePanel";
-import { computeTotals } from "../src/components/pay/OrderSettlementPanel";
-import { fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order } from "../src/lib/api";
+import OrderSettlementPanel from "../src/components/pay/OrderSettlementPanel";
+import { fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order, type OrderItem } from "../src/lib/api";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
@@ -16,9 +16,65 @@ vi.mock("@payments/common", async (importOriginal) => {
   };
 });
 
-vi.mock("../src/store/auth", () => ({
-  useAuthStore: { getState: () => ({ token: "tok", logout: vi.fn() }) },
-}));
+vi.mock("../src/store/auth", () => {
+  const state = {
+    token: "tok",
+    tenantId: "tenant_test",
+    operatorId: "op1",
+    operatorName: "Cajero",
+    roles: [],
+    expiresAtUnix: 0,
+    businessId: "b1",
+    login: vi.fn(),
+    logout: vi.fn(),
+    setBusinessId: vi.fn(),
+  };
+  const useAuthStore = (selector?: (value: typeof state) => unknown) =>
+    selector ? selector(state) : state;
+  useAuthStore.getState = () => state;
+  useAuthStore.setState = vi.fn();
+  useAuthStore.subscribe = vi.fn();
+  return { useAuthStore, storedBusinessId: () => "" };
+});
+
+const order = {
+  id: "o1",
+  display_id: "#ORD-1",
+  customer_name: "Ana",
+  total_amount: 250_000,
+  subtotal: 200_000,
+  tax_total: 50_000,
+} as Order;
+
+const items: OrderItem[] = [
+  {
+    id: "i1",
+    name: "Café",
+    quantity: 10_000,
+    unit_price: 250_000,
+    line_total: 250_000,
+  } as OrderItem,
+];
+
+function checkoutResponse(overrides: Record<string, unknown> = {}) {
+  return {
+    data: {
+      order_id: "o1",
+      display_id: "#ORD-1",
+      total_amount: "25.0000",
+      total_paid: "25.0000",
+      change_amount: "0.0000",
+      tip_amount: "0.0000",
+      fiscal_document: {
+        id: "f1",
+        control_number: "DTE-01-M001-000000000001",
+        mh_status: "PENDING",
+      },
+      ...overrides,
+    },
+    error: null,
+  };
+}
 
 describe("SPEC-WPAY1 payments satellite", () => {
   afterEach(() => {
@@ -34,22 +90,6 @@ describe("SPEC-WPAY1 payments satellite", () => {
     expect(matchesOrigin(kitchen, "RETAIL")).toBe(false);
     expect(matchesOrigin(retail, "RETAIL")).toBe(true);
     expect(matchesOrigin(retail, "ALL")).toBe(true);
-  });
-
-  it("calculates mixed payments, tip and change in 10^-4 scale", () => {
-    // order 35.5000, tip 3.5500 => required 39.0500 (390500)
-    const totals = computeTotals(355000, 35500, [
-      { method: "CASH", amount: 200000 },       // $20.00
-      { method: "CREDIT_CARD", amount: 190500 }, // $19.05
-    ]);
-    expect(totals.requiredAmount).toBe(390500);
-    expect(totals.totalPaid).toBe(390500);
-    expect(totals.changeDue).toBe(0);
-    expect(totals.remaining).toBe(0);
-
-    const change = computeTotals(100000, 0, [{ method: "CASH", amount: 150000 }]);
-    expect(change.changeDue).toBe(50000);
-    expect(change.remaining).toBe(0);
   });
 
   it("requests UNPAID orders excluding cancelled and filters by business", async () => {
@@ -106,5 +146,191 @@ describe("SPEC-WPAY1 payments satellite", () => {
     expect(screen.getByText(/Ana/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /#ORD-1/i }));
     expect(onSelect).toHaveBeenCalled();
+  });
+});
+
+describe("SPEC-WPAY7 settlement adoption", () => {
+  afterEach(() => {
+    cleanup();
+    apiMock.get.mockReset();
+    apiMock.post.mockReset();
+  });
+
+  it("delegates the cash charge to @wearemobi/pay/ui and renders the receipt", async () => {
+    const onSettled = vi.fn();
+    apiMock.post.mockResolvedValueOnce(checkoutResponse());
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={onSettled}
+      />,
+    );
+
+    expect(screen.getByTestId("pay-total")).toHaveTextContent("$25.00");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar y Emitir" }),
+    );
+
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1));
+    expect(apiMock.post).toHaveBeenCalledWith(
+      "/v1/orders/{id}/checkout",
+      expect.objectContaining({
+        params: expect.objectContaining({
+          path: { id: "o1" },
+          header: expect.objectContaining({
+            "Idempotency-Key": expect.any(String),
+          }),
+        }),
+        body: expect.objectContaining({
+          document_type: "01",
+          emission_point: "M001",
+          payments: [{ payment_method: "CASH", amount: 25 }],
+          tip_amount: "0.0000",
+        }),
+      }),
+    );
+    expect(onSettled).toHaveBeenCalledTimes(1);
+
+    expect(
+      await screen.findByText("DTE-01-M001-000000000001"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("receipt-status")).toHaveTextContent("Pendiente");
+
+    fireEvent.click(screen.getByRole("button", { name: "Listo / Cerrar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("exposes the receipt download and email callbacks through the SDK receipt", async () => {
+    const onDownloadPdf = vi.fn();
+    const onSendEmail = vi.fn();
+    const onSettled = vi.fn();
+    apiMock.post.mockResolvedValueOnce(checkoutResponse());
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={onSettled}
+        onDownloadPdf={onDownloadPdf}
+        onSendEmail={onSendEmail}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar y Emitir" }),
+    );
+
+    expect(
+      await screen.findByTestId("receipt-status"),
+    ).toHaveTextContent("Pendiente");
+
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF" }));
+    await waitFor(() => expect(onDownloadPdf).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Enviar por correo" }));
+    await waitFor(() => expect(onSendEmail).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Listo / Cerrar" }));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps SDK card payments to CREDIT_CARD and keeps mixed payments", async () => {
+    apiMock.post.mockResolvedValueOnce(checkoutResponse());
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Pago mixto" }));
+    fireEvent.change(screen.getByLabelText("Método de pago 1"), {
+      target: { value: "CARD" },
+    });
+    fireEvent.change(screen.getByLabelText("Monto de pago 1"), {
+      target: { value: "10.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar pago" }));
+    fireEvent.change(screen.getByLabelText("Monto de pago 2"), {
+      target: { value: "15.00" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar y Emitir" }),
+    );
+
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1));
+    expect(apiMock.post).toHaveBeenCalledWith(
+      "/v1/orders/{id}/checkout",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          payments: [
+            { payment_method: "CREDIT_CARD", amount: 10 },
+            { payment_method: "CASH", amount: 15 },
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("searches customers through fetchCustomers and sends the fiscal receiver", async () => {
+    apiMock.get.mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: 7,
+            legal_name: "ACME",
+            tax_id: "0614-123456-001-1",
+          },
+        ],
+      },
+      error: null,
+    });
+    apiMock.post.mockResolvedValueOnce(checkoutResponse());
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /03 · Crédito Fiscal/ }),
+    );
+    fireEvent.change(screen.getByLabelText("Buscar cliente"), {
+      target: { value: "ACME" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    fireEvent.click(await screen.findByRole("button", { name: /ACME/ }));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar y Emitir" }),
+    );
+
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1));
+    expect(apiMock.post).toHaveBeenCalledWith(
+      "/v1/orders/{id}/checkout",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          document_type: "03",
+          customer: {
+            customer_id: "7",
+            name: "ACME",
+            tax_id: "0614-123456-001-1",
+            document_type: "36",
+          },
+        }),
+      }),
+    );
   });
 });
