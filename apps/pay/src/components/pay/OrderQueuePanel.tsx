@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { Badge, Button, Card, Input, cn } from "@payments/common";
+import { Badge, Button, Card, Input, cn, formatFullDateTime, formatRelativeTime } from "@payments/common";
 import type { Business, Order, UnpaidOrderOrigin } from "../../lib/api";
 import { formatScaledMoney } from "../../lib/quantity";
 
@@ -26,24 +26,26 @@ const ORIGIN_TABS: { value: UnpaidOrderOrigin; label: string }[] = [
 ];
 
 function channelLabel(order: Order): string {
+  const appId = (order.app_id ?? "").toLowerCase();
   const type = (order.order_type ?? "").toUpperCase();
   const channel = (order.source_channel ?? "").toUpperCase();
+
+  if (appId === "ware-kitchen" || channel === "KITCHEN") return "Cocina";
+  if (appId === "ware-retail" || channel === "POS") return "Tienda";
+  if (channel === "WHATSAPP" || type === "WHATSAPP") return "WhatsApp";
+  if (channel === "INSTAGRAM" || type === "INSTAGRAM") return "Instagram";
+  if (channel === "WEB" || type === "ECOMMERCE") return "Web";
+  if (type === "DINE_IN") return "Cocina";
   return channel || type || "—";
 }
 
 function channelVariant(order: Order): "default" | "secondary" | "accent" | "outline" {
+  const appId = (order.app_id ?? "").toLowerCase();
   const type = (order.order_type ?? "").toUpperCase();
-  if (["DINE_IN", "TAKEAWAY", "DELIVERY"].includes(type)) return "accent";
-  if (["WHATSAPP", "INSTAGRAM", "ECOMMERCE"].includes(type)) return "secondary";
+  const channel = (order.source_channel ?? "").toUpperCase();
+  if (appId === "ware-kitchen" || channel === "KITCHEN" || type === "DINE_IN") return "accent";
+  if (["WHATSAPP", "INSTAGRAM", "ECOMMERCE"].includes(type) || ["WHATSAPP", "INSTAGRAM", "WEB"].includes(channel)) return "secondary";
   return "outline";
-}
-
-function waitMinutes(order: Order): number | null {
-  const created = order.created_at;
-  if (!created) return null;
-  const ms = Date.now() - new Date(created).getTime();
-  if (!Number.isFinite(ms)) return null;
-  return Math.max(0, Math.floor(ms / 60000));
 }
 
 export default function OrderQueuePanel({
@@ -62,7 +64,7 @@ export default function OrderQueuePanel({
   onRetry,
 }: Props) {
   return (
-    <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="flex flex-col gap-3 border-b border-border p-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Órdenes por cobrar</h2>
@@ -140,7 +142,8 @@ export default function OrderQueuePanel({
             {orders.map((order) => {
               const id = order.id ?? "";
               const selected = id === selectedOrderId;
-              const wait = waitMinutes(order);
+              const relativeTime = order.created_at ? formatRelativeTime(order.created_at) : null;
+              const fullDateTime = order.created_at ? formatFullDateTime(order.created_at) : "";
               return (
                 <li key={id}>
                   <button
@@ -173,8 +176,13 @@ export default function OrderQueuePanel({
                       {order.status && (
                         <Badge variant="outline" className="text-[10px]">{order.status}</Badge>
                       )}
-                      {wait !== null && (
-                        <span className="ml-auto text-[11px] text-muted-foreground">{wait} min</span>
+                      {relativeTime && (
+                        <span
+                          className="ml-auto text-[11px] text-muted-foreground"
+                          title={fullDateTime || undefined}
+                        >
+                          {relativeTime}
+                        </span>
                       )}
                     </div>
                   </button>

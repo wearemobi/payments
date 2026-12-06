@@ -35,6 +35,26 @@ function scaleMultiplier(s: FontScale): number { return s === "sm" ? 0.92 : s ==
 
 interface Props { theme?: SatelliteTheme; onToggleTheme?: () => void; }
 
+function readInitialOrderId(): string | null {
+  try {
+    const id = new URLSearchParams(window.location.search).get("order")?.trim();
+    return id || null;
+  } catch {
+    return null;
+  }
+}
+
+function clearOrderUrlParam(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("order")) return;
+    url.searchParams.delete("order");
+    window.history.replaceState({}, "", url.toString());
+  } catch {
+    // ignore in restricted environments
+  }
+}
+
 export default function PayScreen({ theme, onToggleTheme }: Props) {
   const operatorName = useAuthStore((s) => s.operatorName) || "Cajero";
   const logout = useAuthStore((s) => s.logout);
@@ -48,7 +68,8 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [origin, setOrigin] = useState<UnpaidOrderOrigin>("ALL");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(readInitialOrderId);
+  const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [detailItems, setDetailItems] = useState<OrderItem[]>([]);
   const [detailError, setDetailError] = useState("");
   const [detailRetry, setDetailRetry] = useState(0);
@@ -106,13 +127,24 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
   }, [loadOrders, refreshToken]);
 
   useEffect(() => {
-    if (!selectedId) { setDetailItems([]); setDetailError(""); return; }
+    if (!selectedId) { setDetailOrder(null); setDetailItems([]); setDetailError(""); return; }
     let cancelled = false;
     setItemsLoading(true);
     setDetailError("");
     fetchOrderDetail(selectedId)
-      .then((d) => { if (!cancelled) setDetailItems(d.items ?? []); })
-      .catch((err: Error) => { if (!cancelled) { setDetailItems([]); setDetailError(err?.message || "No se pudo cargar el detalle de la orden"); } })
+      .then((d) => {
+        if (!cancelled) {
+          setDetailOrder(d.order ?? null);
+          setDetailItems(d.items ?? []);
+        }
+      })
+      .catch((err: Error) => {
+        if (!cancelled) {
+          setDetailOrder(null);
+          setDetailItems([]);
+          setDetailError(err?.message || "No se pudo cargar el detalle de la orden");
+        }
+      })
       .finally(() => { if (!cancelled) setItemsLoading(false); });
     return () => { cancelled = true; };
   }, [selectedId, detailRetry]);
@@ -121,12 +153,17 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
     setCurrentShift(s?.status === "OPEN" ? s : null);
   }, []);
 
-  const selectedOrder = useMemo(() => orders.find((o) => o.id === selectedId) ?? null, [orders, selectedId]);
+  const selectedOrder = useMemo(
+    () => orders.find((o) => o.id === selectedId) ?? (detailOrder?.id === selectedId ? detailOrder : null),
+    [orders, selectedId, detailOrder],
+  );
   const pendingTotal = orders.reduce((a, o) => a + (o.total_amount ?? 0), 0);
 
   function handleSettled() {
     setSelectedId(null);
+    setDetailOrder(null);
     setDetailItems([]);
+    clearOrderUrlParam();
     setRefreshToken((t) => t + 1);
   }
 
@@ -189,7 +226,7 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
         onLogout={logout}
       />
 
-      <main className="min-h-0 flex-1 p-3" style={{ zoom: scaleMultiplier(fontScale) }}>
+      <main className="min-h-0 flex-1 overflow-x-hidden p-3" style={{ zoom: scaleMultiplier(fontScale) }}>
         <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-2">
           <OrderQueuePanel
             orders={orders}
@@ -206,7 +243,7 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
             error={error}
             onRetry={() => setRefreshToken((t) => t + 1)}
           />
-          <div className="flex min-h-0 flex-col gap-2">
+          <div className="flex min-h-0 min-w-0 flex-col gap-2">
             {detailError && (
               <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/15 px-3 py-2 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
