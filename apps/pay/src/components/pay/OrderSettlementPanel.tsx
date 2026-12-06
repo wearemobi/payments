@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CreditCard } from "lucide-react";
-import { Badge, Card } from "@payments/common";
+import { Badge, Card, formatFullDateTime, formatRelativeTime } from "@payments/common";
 import {
   computePaymentTotals,
   parseAmountToScaled,
@@ -153,15 +153,25 @@ export default function OrderSettlementPanel({
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex flex-col gap-1 border-b border-border p-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">
+              <h2 className="truncate text-sm font-semibold">
                 Liquidación{" "}
-                {order.display_id ?? `#${(order.id ?? "").slice(0, 8)}`}
+                {order.display_id?.trim() || `#${(order.id ?? "").slice(0, 8)}`}
               </h2>
-              <Badge variant="outline">{formatScaledMoney(orderTotal)}</Badge>
+              <Badge variant="outline" className="shrink-0">
+                {formatScaledMoney(orderTotal)}
+              </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {order.customer_name || "Consumidor Final"}
-            </p>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="truncate">{order.customer_name || "Consumidor Final"}</span>
+              {order.created_at && (
+                <span
+                  className="shrink-0 text-[11px]"
+                  title={formatFullDateTime(order.created_at) || undefined}
+                >
+                  {formatRelativeTime(order.created_at)}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3">

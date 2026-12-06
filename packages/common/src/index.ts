@@ -30,6 +30,7 @@ export {
 // Utilities
 export { initials } from "./utils/initials";
 export { formatMoney } from "./utils/format";
+export { formatRelativeTime, formatFullDateTime } from "./utils/date";
 
 // Shared shadcn-style UI (Option A)
 export { cn } from "./ui/cn";
