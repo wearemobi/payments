@@ -1,3 +1,5 @@
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Shared shadcn (base-nova / neutral) design tokens for MobiWare satellite apps.
  * Option A: unified neutral surface system with subtle per-app semantic accents
  * (amber for KDS, emerald for Comanda). */
