@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CreditCard } from "lucide-react";
-import { SatelliteHeader, type SatelliteTheme } from "@payments/common";
+import { AlertCircle, CreditCard, Wallet } from "lucide-react";
+import { Button, SatelliteHeader, cn, type SatelliteTheme } from "@payments/common";
 import {
   fetchBusinesses,
   fetchCurrentShift,
@@ -171,55 +171,64 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
     <div className="flex h-full flex-col bg-background text-foreground">
       <SatelliteHeader
         title="MobiWare Payments"
-        subtitle="Terminal de caja y pagos"
         tenantId={resolveTenantId()}
-        icon={<CreditCard className="h-4 w-4" aria-hidden="true" />}
+        icon={<CreditCard className="size-4" aria-hidden="true" />}
+        businesses={
+          businesses.length > 1
+            ? [{ id: "", name: "Todos" }, ...businesses]
+            : businesses
+        }
+        activeBusinessId={activeBusinessId}
+        onBusinessChange={setBusinessId}
+        terminalLabel={emissionPoint}
+        onTerminalClick={() => setSettingsOpen(true)}
+        terminalAriaLabel="Configurar caja"
         metrics={[
           { label: "En cola", value: orders.length },
           { label: "Pendiente", value: formatScaledMoney(pendingTotal) },
         ]}
         operatorName={operatorName}
-        controls={
-          <>
-            {businesses.length > 1 ? (
-              <select
-                aria-label="Negocio activo"
-                value={activeBusinessId}
-                onChange={(e) => setBusinessId(e.target.value)}
-                className="h-7 rounded-lg border border-border bg-background px-2 text-xs font-medium"
-              >
-                <option value="">Todos</option>
-                {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            ) : businesses.length === 1 ? (
-              <span className="text-xs text-muted-foreground">{businesses[0]?.name}</span>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="h-7 rounded-lg border border-border bg-background px-2 text-xs font-mono font-medium hover:bg-muted"
-              aria-label="Configurar caja"
-              title="Configurar punto de emisión"
+        actions={
+          <Button
+            variant={currentShift ? "outline" : "accent"}
+            size="xs"
+            onClick={() => setShiftOpen(true)}
+            className="h-7 gap-1.5"
+            aria-label={currentShift ? "Turno abierto" : "Abrir caja"}
+            title="Turno de caja"
+          >
+            <Wallet className="size-3.5" aria-hidden="true" />
+            <span>{currentShift ? "Turno Abierto" : "Abrir Caja"}</span>
+          </Button>
+        }
+        viewOptions={
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Escala de texto
+            </span>
+            <div
+              role="group"
+              aria-label="Escala"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/60 p-0.5 text-xs"
             >
-              {emissionPoint}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShiftOpen(true)}
-              className={currentShift ? "h-7 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-xs font-medium text-emerald-700 dark:text-emerald-400" : "h-7 rounded-lg border border-border bg-background px-2 text-xs font-medium hover:bg-muted"}
-              aria-label={currentShift ? "Turno abierto" : "Abrir caja"}
-            >
-              {currentShift ? "Turno Abierto" : "Abrir Caja"}
-            </button>
-            <div role="group" aria-label="Escala" className="flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-0.5 text-xs">
               {(["sm", "base", "lg"] as const).map((s) => (
-                <button key={s} type="button" onClick={() => setFontScale(s)} aria-pressed={fontScale === s}
-                  className={fontScale === s ? "rounded-md bg-accent-brand px-2 py-1 font-bold text-accent-brand-foreground" : "rounded-md px-2 py-1 font-bold text-muted-foreground hover:bg-muted"}>
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setFontScale(s)}
+                  aria-pressed={fontScale === s}
+                  className={cn(
+                    "rounded-md py-1 font-semibold transition-colors",
+                    fontScale === s
+                      ? "bg-accent-brand text-accent-brand-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
                   {s === "sm" ? "A-" : s === "lg" ? "A+" : "A"}
                 </button>
               ))}
             </div>
-          </>
+          </div>
         }
         theme={theme}
         onToggleTheme={onToggleTheme}
