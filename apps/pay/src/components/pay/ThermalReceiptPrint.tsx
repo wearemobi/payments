@@ -1,5 +1,6 @@
 import { Printer } from "lucide-react";
 import { Button, cn } from "@payments/common";
+import QRCode from "react-qr-code";
 import { formatScaledMoney, formatScaledQuantity } from "../../lib/quantity";
 
 export type ThermalPaperWidth = "80mm" | "58mm";
@@ -16,6 +17,13 @@ export interface ThermalReceiptData {
   tenantId?: string;
   emissionPoint?: string;
   operatorName?: string;
+  issuerName?: string;
+  issuerTradeName?: string;
+  issuerNit?: string;
+  issuerNrc?: string;
+  issuerAddress?: string;
+  ambiente?: "00" | "01" | string;
+  selloRecibido?: string;
   documentType?: "01" | "03";
   controlNumber?: string;
   generationCode?: string;
@@ -40,15 +48,50 @@ interface Props {
   className?: string;
 }
 
-function mhVerificationUrl(generationCode?: string, issuedAt?: string): string | null {
+function normalizeAmbiente(value?: string): "00" | "01" {
+  return value === "00" ? "00" : "01";
+}
+
+export function mhVerificationUrl(
+  generationCode?: string,
+  issuedAt?: string,
+  ambiente?: string,
+): string | null {
   if (!generationCode) return null;
   const date = issuedAt ? issuedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
-  const params = new URLSearchParams({ ambiente: "01", codGen: generationCode, fechaEmi: date });
+  const params = new URLSearchParams({
+    ambiente: normalizeAmbiente(ambiente),
+    codGen: generationCode,
+    fechaEmi: date,
+  });
   return `https://admin.factura.gob.sv/consultaPublica?${params.toString()}`;
 }
 
-function qrImageUrl(url: string): string {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(url)}`;
+export function formatMhStatus(status?: string): string | null {
+  const normalized = (status ?? "").trim().toUpperCase();
+  if (!normalized) return null;
+  if (["PENDING", "PENDIENTE", "PENDIENTE DE TRANSMISIÓN", "PENDIENTE DE TRANSMISION"].includes(normalized)) {
+    return "Pendiente de transmisión";
+  }
+  if (["PROCESADO", "PROCESSED", "RECEIVED", "STAMPED", "TIMBRADO", "ACEPTADO"].includes(normalized)) {
+    return "Timbrado";
+  }
+  return status?.trim() || null;
+}
+
+function formatIssuedAt(value?: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("es-SV", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
 }
 
 function docLabel(type?: string): string {
@@ -58,8 +101,13 @@ function docLabel(type?: string): string {
 }
 
 export default function ThermalReceiptPrint({ data, width, onWidthChange, className }: Props) {
-  const verifyUrl = mhVerificationUrl(data.generationCode, data.issuedAt);
+  const verifyUrl = mhVerificationUrl(data.generationCode, data.issuedAt, data.ambiente);
   const paperClass = width === "58mm" ? "w-[210px]" : "w-[300px]";
+  const mhStatus = formatMhStatus(data.mhStatus);
+  const issuedAt = formatIssuedAt(data.issuedAt);
+  const issuerName = data.issuerTradeName?.trim() || data.businessName?.trim() || data.issuerName?.trim() || "M.O.B.I. Payments";
+  const issuerLegalName = data.issuerName?.trim();
+  const showLegalName = issuerLegalName && issuerLegalName !== issuerName;
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -82,12 +130,15 @@ export default function ThermalReceiptPrint({ data, width, onWidthChange, classN
       <div className="thermal-print-area overflow-auto rounded-lg border border-border bg-white p-3 text-black">
         <article className={cn("thermal-receipt mx-auto bg-white text-black font-mono text-[11px] leading-snug", paperClass)}>
           <header className="flex flex-col gap-1 border-b border-dashed border-black/40 pb-2 text-center">
-            <p className="text-xs font-bold uppercase">{data.businessName || "M.O.B.I. Payments"}</p>
-            {data.tenantId && <p>Tenant: {data.tenantId}</p>}
+            <p className="text-xs font-bold uppercase">{issuerName}</p>
+            {showLegalName && <p className="break-words">{issuerLegalName}</p>}
+            {data.issuerNit && <p>NIT: {data.issuerNit}</p>}
+            {data.issuerNrc && <p>NRC: {data.issuerNrc}</p>}
+            {data.issuerAddress && <p className="break-words">{data.issuerAddress}</p>}
             {data.emissionPoint && <p>Punto: {data.emissionPoint}</p>}
             {data.operatorName && <p>Cajero: {data.operatorName}</p>}
             <p>{docLabel(data.documentType)}</p>
-            {data.issuedAt && <p>{new Date(data.issuedAt).toLocaleString("es-SV")}</p>}
+            {issuedAt && <p>{issuedAt}</p>}
           </header>
 
           <section className="flex flex-col gap-1 border-b border-dashed border-black/40 py-2">
@@ -117,16 +168,19 @@ export default function ThermalReceiptPrint({ data, width, onWidthChange, classN
             {typeof data.changeDue === "number" && data.changeDue > 0 && <div className="flex justify-between gap-2"><span>Cambio</span><span>{formatScaledMoney(data.changeDue)}</span></div>}
           </section>
 
-          {(data.controlNumber || data.generationCode || verifyUrl) && (
+          {(data.controlNumber || data.generationCode || verifyUrl || mhStatus || data.selloRecibido) && (
             <footer className="flex flex-col gap-1 pt-2 text-center">
               {data.controlNumber && <p className="break-all">Control: {data.controlNumber}</p>}
-              {data.generationCode && <p className="break-all">Generación: {data.generationCode}</p>}
-              {data.mhStatus && <p>MH: {data.mhStatus}</p>}
+              {data.generationCode && <p className="break-all text-[10px]">Generación: {data.generationCode}</p>}
+              {data.selloRecibido && <p className="break-all text-[10px]">Sello de Recepción: {data.selloRecibido}</p>}
+              {mhStatus && <p>MH: {mhStatus}</p>}
               {verifyUrl && (
-                <>
-                  <img src={qrImageUrl(verifyUrl)} alt="QR verificación MH" className="mx-auto mt-1 h-[120px] w-[120px]" />
-                  <p className="break-all text-[10px]">{verifyUrl}</p>
-                </>
+                <div className="mt-1 flex flex-col items-center gap-1">
+                  <div className="bg-white p-1">
+                    <QRCode value={verifyUrl} size={120} level="M" />
+                  </div>
+                  <p className="text-[10px]">Escanea para verificar en MH (DGII)</p>
+                </div>
               )}
             </footer>
           )}
