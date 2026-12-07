@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, X } from "lucide-react";
 import { Button } from "@payments/common";
 import { formatScaledMoney } from "../../lib/quantity";
-import ThermalReceiptPrint, { type ThermalPaperWidth, type ThermalReceiptData } from "./ThermalReceiptPrint";
+import ThermalReceiptPrint, { type ThermalPaperWidth, type ThermalReceiptData, formatMhStatus } from "./ThermalReceiptPrint";
 
 export interface ReceiptData {
   orderId?: string;
@@ -10,7 +10,9 @@ export interface ReceiptData {
   folio?: number;
   controlNumber?: string;
   generationCode?: string;
+  selloRecibido?: string;
   mhStatus?: string;
+  ambiente?: "00" | "01" | string;
   totalPaid: number;
   changeDue: number;
   tipAmount: number;
@@ -27,11 +29,31 @@ export interface ReceiptData {
   tenantId?: string;
   emissionPoint?: string;
   operatorName?: string;
+  issuerName?: string;
+  issuerTradeName?: string;
+  issuerNit?: string;
+  issuerNrc?: string;
+  issuerAddress?: string;
 }
 
 interface Props {
   receipt: ReceiptData | null;
   onClose: () => void;
+}
+
+function formatIssuedAt(value?: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("es-SV", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
 }
 
 export default function ReceiptDialog({ receipt, onClose }: Props) {
@@ -45,6 +67,13 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
     tenantId: receipt.tenantId,
     emissionPoint: receipt.emissionPoint,
     operatorName: receipt.operatorName,
+    issuerName: receipt.issuerName,
+    issuerTradeName: receipt.issuerTradeName,
+    issuerNit: receipt.issuerNit,
+    issuerNrc: receipt.issuerNrc,
+    issuerAddress: receipt.issuerAddress,
+    ambiente: receipt.ambiente,
+    selloRecibido: receipt.selloRecibido,
     documentType: receipt.documentType,
     controlNumber: receipt.controlNumber,
     generationCode: receipt.generationCode,
@@ -53,7 +82,7 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
     customerTaxId: receipt.customerTaxId,
     paymentMethod: receipt.paymentMethod,
     items: receipt.items ?? [],
-    subtotal: receipt.subtotal ?? receipt.requiredAmount - receipt.tipAmount,
+    subtotal: receipt.subtotal ?? receipt.requiredAmount - (receipt.taxAmount ?? 0) - receipt.tipAmount,
     taxAmount: receipt.taxAmount,
     tipAmount: receipt.tipAmount,
     total: receipt.requiredAmount,
@@ -61,6 +90,8 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
     changeDue: receipt.changeDue,
     issuedAt: receipt.issuedAt,
   };
+
+  const mhStatus = formatMhStatus(receipt.mhStatus);
 
   return (
     <div
@@ -91,6 +122,7 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
               {receipt.customerName && <><span className="text-muted-foreground">Cliente</span><span className="text-right">{receipt.customerName}</span></>}
               <span className="text-muted-foreground">Pago</span>
               <span className="text-right">{receipt.paymentMethod}</span>
+              {typeof receipt.taxAmount === "number" && <><span className="text-muted-foreground">IVA</span><span className="text-right font-mono">{formatScaledMoney(receipt.taxAmount)}</span></>}
               <span className="text-muted-foreground">Total cobrado</span>
               <span className="text-right font-mono font-semibold">{formatScaledMoney(receipt.requiredAmount)}</span>
               <span className="text-muted-foreground">Pagado</span>
@@ -100,7 +132,10 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
               {typeof receipt.folio === "number" && <><span className="text-muted-foreground">Folio</span><span className="text-right font-mono">#{receipt.folio}</span></>}
               {receipt.controlNumber && <><span className="text-muted-foreground">Control</span><span className="text-right font-mono break-all">{receipt.controlNumber}</span></>}
               {receipt.generationCode && <><span className="text-muted-foreground">Generación</span><span className="text-right font-mono break-all">{receipt.generationCode}</span></>}
-              {receipt.mhStatus && <><span className="text-muted-foreground">Estado MH</span><span className="text-right">{receipt.mhStatus}</span></>}
+              {receipt.selloRecibido && <><span className="text-muted-foreground">Sello recepción</span><span className="text-right font-mono break-all">{receipt.selloRecibido}</span></>}
+              {mhStatus && <><span className="text-muted-foreground">Estado MH</span><span className="text-right">{mhStatus}</span></>}
+              <span className="text-muted-foreground">Emitido</span>
+              <span className="text-right">{formatIssuedAt(receipt.issuedAt)}</span>
             </div>
 
             <ThermalReceiptPrint data={thermalData} width={paperWidth} onWidthChange={setPaperWidth} />

@@ -29,11 +29,12 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
 
   it("renders thermal receipt with fiscal data and switches width", () => {
     const onWidth = vi.fn();
-    render(
+    const { container } = render(
       <ThermalReceiptPrint
         width="80mm"
         onWidthChange={onWidth}
         data={{
+          businessName: "Mobi Coffee",
           tenantId: "tenant_test",
           emissionPoint: "M001",
           operatorName: "Cajero 1",
@@ -55,7 +56,11 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
 
     expect(screen.getByText(/DTE-01-M001-00000001/)).toBeInTheDocument();
     expect(screen.getAllByText(/ABC-123/).length).toBeGreaterThan(0);
-    expect(screen.getByAltText(/QR verificación MH/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Tenant:/i)).not.toBeInTheDocument();
+    expect(container.querySelector("svg")).toBeTruthy();
+    expect(container.querySelector('img[src*="api.qrserver.com"]')).toBeNull();
+    expect(screen.getByText(/Escanea para verificar en MH \(DGII\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/MH: Timbrado/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "58mm" }));
     expect(onWidth).toHaveBeenCalledWith("58mm");
   });
