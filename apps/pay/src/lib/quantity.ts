@@ -35,4 +35,11 @@ export function parseMoneyInput(raw: string): number | null {
   return toScaled(value);
 }
 
+export function roundToCents(scaled: number): number {
+  if (!Number.isFinite(scaled) || scaled === 0) return 0;
+  if (scaled > 0) return Math.round(scaled / 100) * 100;
+  const rounded = -Math.round(-scaled / 100) * 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
 

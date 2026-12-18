@@ -18,7 +18,7 @@ vi.mock("../src/lib/api", () => ({
 }));
 
 vi.mock("../src/store/auth", () => ({
-  useAuthStore: (selector: any) => selector({ operatorId: "op1", operatorName: "Cajero 1", businessId: "biz1" }),
+  useAuthStore: (selector: any) => selector({ operatorId: "op1", operatorName: "Cajero 1", businessId: "biz1", roles: ["MANAGER"] }),
 }));
 
 describe("SPEC-WPAY2 shifts and thermal receipt", () => {

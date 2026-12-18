@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import ShiftDrawerDialog from "./ShiftDrawerDialog";
+
+const shiftApi = vi.hoisted(() => ({
+  fetchCurrentShift: vi.fn(),
+  fetchShiftReport: vi.fn(),
+  openShift: vi.fn(),
+  recordShiftMovement: vi.fn(),
+  closeShift: vi.fn(),
+  getCurrentEmissionPoint: vi.fn(() => "M001"),
+  resolveTenantId: vi.fn(() => "tenant_test"),
+}));
+
+const authState = vi.hoisted(() => ({
+  state: {
+    operatorId: "op1",
+    operatorName: "Cajero 1",
+    businessId: "biz1",
+    tenantId: "tenant_test",
+    roles: ["MANAGER"] as string[],
+  },
+}));
+
+vi.mock("../../lib/api", () => ({ ...shiftApi }));
+
+vi.mock("../../store/auth", () => ({
+  useAuthStore: (selector: (state: typeof authState.state) => unknown) => selector(authState.state),
+}));
+
+const baseOpenShift = {
+  id: "shift-1",
+  status: "OPEN" as const,
+  emission_point: "M001",
+  operator_id: "op1",
+  opening_cash: 50000,
+  expected_cash: 160000,
+};
+
+const enrichedShift = {
+  ...baseOpenShift,
+  operator_name: "Alice",
+  opened_at: "2026-12-18T14:30:00Z",
+  cash_sales: 324000,
+  card_sales: 189000,
+  transfer_sales: 41000,
+  total_sales: 554000,
+  cash_in: 20000,
+  cash_out: 5000,
+  expected_cash: 389000,
+};
+
+const enrichedReport = {
+  shift: enrichedShift,
+  movements: [],
+  movement_count: 6,
+  generated_at: "2026-12-18T15:04:05Z",
+  breakdown: [
+    { movement_type: "SALE_CASH", count: 2, amount: 324000 },
+    { movement_type: "SALE_CARD", count: 1, amount: 189000 },
+    { movement_type: "SALE_TRANSFER", count: 1, amount: 41000 },
+    { movement_type: "CASH_IN", count: 1, amount: 20000 },
+    { movement_type: "CASH_OUT", count: 1, amount: 5000 },
+  ],
+  sale_count: 4,
+};
+
+describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
+  beforeEach(() => {
+    authState.state.roles = ["MANAGER"];
+    shiftApi.fetchCurrentShift.mockReset();
+    shiftApi.fetchShiftReport.mockReset();
+    shiftApi.openShift.mockReset();
+    shiftApi.recordShiftMovement.mockReset();
+    shiftApi.closeShift.mockReset();
+  });
+  afterEach(() => cleanup());
+
+  it("shows enriched X totals, metadata and server breakdown", async () => {
+    shiftApi.fetchCurrentShift.mockResolvedValue(enrichedShift);
+    shiftApi.fetchShiftReport.mockResolvedValue(enrichedReport);
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Desglose por tipo")).toBeInTheDocument();
+    expect(screen.getByText(/Punto de emisión:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Operador:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apertura:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Generado:/i)).toBeInTheDocument();
+    for (const label of [
+      "Fondo inicial",
+      "Ventas efectivo",
+      "Ventas tarjeta",
+      "Ventas transferencia",
+      "Total ventas",
+      "Entradas",
+      "Salidas",
+      "Efectivo esperado",
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByText("Ventas: 4")).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("2");
+    expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("$32.40");
+    expect(within(table).getByText("Venta tarjeta").closest("tr")).toHaveTextContent("$18.90");
+    expect(within(table).getByText("Venta transferencia").closest("tr")).toHaveTextContent("$4.10");
+    expect(within(table).getByText("Entrada").closest("tr")).toHaveTextContent("$2.00");
+    expect(within(table).getByText("Salida").closest("tr")).toHaveTextContent("$0.50");
+  });
+
+  it("computes breakdown and sale_count from movements when backend omits them", async () => {
+    shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({
+      shift: baseOpenShift,
+      movement_count: 4,
+      movements: [
+        { id: "m1", movement_type: "SALE_CASH", amount: 10000, reason: "venta" },
+        { id: "m2", movement_type: "SALE_CASH", amount: 10000, reason: "venta" },
+        { id: "m3", movement_type: "SALE_CARD", amount: 5000, reason: "venta" },
+        { id: "m4", movement_type: "CASH_IN", amount: 2000, reason: "cambio" },
+      ],
+    });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Ventas: 3")).toBeInTheDocument();
+    expect(screen.getByText("Movimientos (4)")).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("2");
+    expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("$2.00");
+    expect(within(table).getByText("Venta tarjeta").closest("tr")).toHaveTextContent("1");
+    expect(within(table).getByText("Venta tarjeta").closest("tr")).toHaveTextContent("$0.50");
+    expect(within(table).getByText("Entrada").closest("tr")).toHaveTextContent("$0.20");
+  });
+
+  it("shows local control difference without closing or persisting", async () => {
+    shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    await screen.findByText("Conteo de control X");
+
+    expect(screen.getByText("Control local: no cierra el turno ni se guarda.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Conteo de control \(USD\)/i), { target: { value: "15.00" } });
+    expect(screen.getByText(/Diferencia local:/i)).toBeInTheDocument();
+    expect(screen.getByText("-$1.00")).toBeInTheDocument();
+    expect(shiftApi.closeShift).not.toHaveBeenCalled();
+    expect(screen.getByText("OPEN")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i })).toBeEnabled();
+  });
+
+  it("distinguishes supervisor Z route from signed X handover route for managers", async () => {
+    shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Ruta con supervisor/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ruta sin supervisor/i)).toBeInTheDocument();
+    expect(screen.getByText(/Corte X de entrega/i)).toBeInTheDocument();
+    expect(screen.getByText(/un supervisor debe cerrar el Z/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i })).toBeInTheDocument();
+  });
+
+  it("hides the Z close button from a cashier without regression", async () => {
+    authState.state.roles = ["CASHIER"];
+    shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+
+    expect(await screen.findByText(/Ruta con supervisor/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ruta sin supervisor/i)).toBeInTheDocument();
+    expect(screen.getByText(/Corte X de entrega/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cerrar turno \(Z\)/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ver ticket X/i })).toBeInTheDocument();
+  });
+
+  it("prints the X ticket with control legend, signatures and width selector", async () => {
+    shiftApi.fetchCurrentShift.mockResolvedValue(enrichedShift);
+    shiftApi.fetchShiftReport.mockResolvedValue(enrichedReport);
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    await screen.findByText("Desglose por tipo");
+    fireEvent.click(screen.getByRole("button", { name: /Ver ticket X/i }));
+
+    expect(await screen.findByText("CORTE X (CONTROL)")).toBeInTheDocument();
+    expect(screen.getByText("M.O.B.I. Payments")).toBeInTheDocument();
+    expect(screen.getByText("DOCUMENTO DE CONTROL — NO CIERRA TURNO")).toBeInTheDocument();
+    expect(screen.getByText(/^Entregó:/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Recibió:/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Supervisor:/i)).toBeInTheDocument();
+    expect(screen.getByText("Venta efectivo x2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Imprimir Corte X/i })).toBeInTheDocument();
+
+    const width80 = screen.getByRole("button", { name: "80mm" });
+    const width58 = screen.getByRole("button", { name: "58mm" });
+    expect(width80).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(width58);
+    expect(width58).toHaveAttribute("aria-pressed", "true");
+    expect(width80).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("prints the Z ticket with definitive legend, folio and width selector", async () => {
+    const closedShift = {
+      ...enrichedShift,
+      status: "CLOSED" as const,
+      counted_cash: 384000,
+      difference_cash: -5000,
+      difference_reason: "faltante de cambio",
+      z_folio: 21,
+      closed_at: "2026-12-18T15:10:00Z",
+    };
+    shiftApi.fetchCurrentShift.mockResolvedValue(enrichedShift);
+    shiftApi.fetchShiftReport.mockResolvedValue(enrichedReport);
+    shiftApi.closeShift.mockResolvedValue({
+      shift: closedShift,
+      report: {
+        ...enrichedReport,
+        shift: closedShift,
+        generated_at: "2026-12-18T15:10:00Z",
+      },
+    });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    await screen.findByText("Corte X / Cierre Z");
+    fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "38.40" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i }));
+    await waitFor(() =>
+      expect(shiftApi.closeShift).toHaveBeenCalledWith("shift-1", { counted_cash: 384000 }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Ver ticket Z/i }));
+    expect(await screen.findByText("CIERRE Z (DEFINITIVO)")).toBeInTheDocument();
+    expect(screen.getByText("CIERRE DEFINITIVO")).toBeInTheDocument();
+    expect(screen.getAllByText(/Folio Z: Z-000021/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Venta efectivo x2")).toBeInTheDocument();
+
+    const width58 = screen.getByRole("button", { name: "58mm" });
+    fireEvent.click(width58);
+    expect(width58).toHaveAttribute("aria-pressed", "true");
+
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: /Imprimir Corte Z/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it("rounds negative sub-cent Z difference to $0.00 in Z ticket and excludes LATE_SALE in fallback", async () => {
+    const subCentShift = { ...enrichedShift, expected_cash: 156604 };
+    shiftApi.fetchCurrentShift.mockResolvedValue(subCentShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({
+      shift: subCentShift,
+      movement_count: 2,
+      movements: [
+        { id: "m1", movement_type: "SALE_CASH", amount: 100000, reason: "venta", created_at: "2026-12-18T09:00:00Z" },
+        { id: "m2", movement_type: "LATE_SALE", amount: 50000, reason: "tardia", created_at: "2026-12-18T09:05:00Z" },
+      ],
+    });
+    shiftApi.closeShift.mockResolvedValue({
+      shift: {
+        ...subCentShift,
+        status: "CLOSED",
+        counted_cash: 156600,
+        difference_cash: -4,
+        z_folio: 22,
+        closed_at: "2026-12-18T15:15:00Z",
+      },
+      report: {
+        ...enrichedReport,
+        shift: { ...subCentShift, status: "CLOSED", counted_cash: 156600, difference_cash: -4, z_folio: 22 },
+        generated_at: "2026-12-18T15:15:00Z",
+      },
+    });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    expect(await screen.findByText("Ventas: 1")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Conteo de control \(USD\)/i), {
+      target: { value: "16.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ver ticket X/i }));
+    const xHeading = await screen.findByText("CORTE X (CONTROL)");
+    expect(xHeading.closest("article")?.textContent).toContain("$16.00");
+
+    fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "15.66" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i }));
+    await waitFor(() => expect(shiftApi.closeShift).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByRole("button", { name: /Ver ticket Z/i }));
+    const zHeading = await screen.findByText("CIERRE Z (DEFINITIVO)");
+    const zTicket = zHeading.closest("article");
+    expect(zTicket?.textContent).toContain("Diferencia");
+    expect(zTicket?.textContent).toContain("$0.00");
+    expect(zTicket?.textContent).not.toContain("-$0.00");
+  });
+});
