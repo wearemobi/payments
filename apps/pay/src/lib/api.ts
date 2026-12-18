@@ -214,14 +214,26 @@ export interface CashShift {
   expected_cash?: number;
   counted_cash?: number | null;
   difference_cash?: number | null;
+  difference_reason?: string;
+  z_folio?: number | null;
   opened_at?: string;
   closed_at?: string | null;
   notes?: string;
 }
 
+export interface ShiftMovementSummary {
+  movement_type: string;
+  count: number;
+  amount: number; // 10^-4
+}
+
 export interface CashShiftReport {
   shift: CashShift;
-  movements: CashShiftMovement[];
+  movements?: CashShiftMovement[];
+  movement_count?: number;
+  generated_at?: string;
+  breakdown?: ShiftMovementSummary[];
+  sale_count?: number;
   totals?: {
     cash_sales?: number;
     card_sales?: number;
