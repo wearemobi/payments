@@ -1,7 +1,7 @@
 import { Printer } from "lucide-react";
 import { Button, cn } from "@payments/common";
 import type { CashShiftMovement, CashShiftReport, ShiftMovementSummary } from "../../lib/api";
-import { formatScaledMoney } from "../../lib/quantity";
+import { formatScaledMoney, roundToCents } from "../../lib/quantity";
 import type { ThermalPaperWidth } from "./ThermalReceiptPrint";
 
 const MOVEMENT_ORDER = [
@@ -84,7 +84,7 @@ export function formatShiftZFolio(folio: number): string {
   return `Z-${String(Math.trunc(folio)).padStart(6, "0")}`;
 }
 
-export function summarizeShiftMovements(
+function summarizeShiftMovements(
   movements: CashShiftMovement[] | undefined,
 ): ShiftMovementSummary[] {
   const byType = new Map<string, ShiftMovementSummary>();
@@ -167,7 +167,8 @@ export default function ShiftReportPrint({
   const zFolioLabel = typeof data.zFolio === "number" ? formatShiftZFolio(data.zFolio) : null;
   const breakdown = data.breakdown ?? [];
   const hasCounted = typeof data.countedCash === "number";
-  const hasDifference = typeof data.differenceCash === "number";
+  const roundedDifference =
+    typeof data.differenceCash === "number" ? roundToCents(data.differenceCash) : null;
   const actionLabel = printLabel ?? (isZ ? "Imprimir Ticket Z" : "Imprimir Ticket X");
 
   return (
@@ -253,10 +254,10 @@ export default function ShiftReportPrint({
                 <span>{formatScaledMoney(data.countedCash as number)}</span>
               </div>
             )}
-            {hasDifference && (
+            {roundedDifference != null && (
               <div className="flex justify-between gap-2">
                 <span>Diferencia</span>
-                <span>{formatScaledMoney(data.differenceCash as number)}</span>
+                <span>{formatScaledMoney(roundedDifference)}</span>
               </div>
             )}
             {data.differenceReason && <p>Motivo: {data.differenceReason}</p>}

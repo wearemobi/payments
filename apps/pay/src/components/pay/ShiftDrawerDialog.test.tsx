@@ -240,5 +240,59 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     const width58 = screen.getByRole("button", { name: "58mm" });
     fireEvent.click(width58);
     expect(width58).toHaveAttribute("aria-pressed", "true");
+
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: /Imprimir Corte Z/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it("rounds negative sub-cent Z difference to $0.00 in Z ticket and excludes LATE_SALE in fallback", async () => {
+    const subCentShift = { ...enrichedShift, expected_cash: 156604 };
+    shiftApi.fetchCurrentShift.mockResolvedValue(subCentShift);
+    shiftApi.fetchShiftReport.mockResolvedValue({
+      shift: subCentShift,
+      movement_count: 2,
+      movements: [
+        { id: "m1", movement_type: "SALE_CASH", amount: 100000, reason: "venta", created_at: "2026-12-18T09:00:00Z" },
+        { id: "m2", movement_type: "LATE_SALE", amount: 50000, reason: "tardia", created_at: "2026-12-18T09:05:00Z" },
+      ],
+    });
+    shiftApi.closeShift.mockResolvedValue({
+      shift: {
+        ...subCentShift,
+        status: "CLOSED",
+        counted_cash: 156600,
+        difference_cash: -4,
+        z_folio: 22,
+        closed_at: "2026-12-18T15:15:00Z",
+      },
+      report: {
+        ...enrichedReport,
+        shift: { ...subCentShift, status: "CLOSED", counted_cash: 156600, difference_cash: -4, z_folio: 22 },
+        generated_at: "2026-12-18T15:15:00Z",
+      },
+    });
+
+    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    expect(await screen.findByText("Ventas: 1")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Conteo de control \(USD\)/i), {
+      target: { value: "16.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ver ticket X/i }));
+    const xHeading = await screen.findByText("CORTE X (CONTROL)");
+    expect(xHeading.closest("article")?.textContent).toContain("$16.00");
+
+    fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "15.66" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i }));
+    await waitFor(() => expect(shiftApi.closeShift).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByRole("button", { name: /Ver ticket Z/i }));
+    const zHeading = await screen.findByText("CIERRE Z (DEFINITIVO)");
+    const zTicket = zHeading.closest("article");
+    expect(zTicket?.textContent).toContain("Diferencia");
+    expect(zTicket?.textContent).toContain("$0.00");
+    expect(zTicket?.textContent).not.toContain("-$0.00");
   });
 });

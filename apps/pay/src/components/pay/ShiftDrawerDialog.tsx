@@ -30,7 +30,6 @@ interface Props {
   onShiftChange?: (shift: CashShift | null) => void;
 }
 
-const BUSINESS_NAME = "M.O.B.I. Payments";
 const CLOSE_ROLES = ["MANAGER", "ADMIN"];
 
 function shiftBadge(status?: string) {
@@ -86,6 +85,7 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
     let cancelled = false;
     setLoading(true);
     setError("");
+    setCountedCash("");
     setControlCountedCash("");
     setShowTicket(false);
     fetchCurrentShift(operatorId, emissionPoint)
@@ -164,6 +164,8 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
       const result = await closeShift(shift.id, { counted_cash: scaled });
       setShift(result.shift);
       setReport(result.report);
+      setCountedCash("");
+      setControlCountedCash("");
       setShowTicket(false);
       onShiftChange?.(result.shift.status === "OPEN" ? result.shift : null);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo cerrar el turno."); }
@@ -197,13 +199,16 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
   const controlCountedScaled = parseMoneyInput(controlCountedCash);
   const controlDifferenceCents =
     controlCountedScaled != null ? roundToCents(controlCountedScaled - expectedCash) : null;
+  const closedRawDifference = closed?.difference_cash ?? report?.shift?.difference_cash;
   const closedDifferenceCents =
-    closed?.difference_cash != null ? roundToCents(closed.difference_cash) : null;
+    closedRawDifference != null ? roundToCents(closedRawDifference) : null;
+  const closedCashSales = closed?.cash_sales ?? report?.shift?.cash_sales ?? 0;
+  const closedCardSales = closed?.card_sales ?? report?.shift?.card_sales ?? 0;
+  const closedTransferSales = closed?.transfer_sales ?? report?.shift?.transfer_sales ?? 0;
 
   const xTicketData: ShiftReportPrintData | null = active
     ? {
         kind: "X",
-        businessName: BUSINESS_NAME,
         emissionPoint: active.emission_point || emissionPoint,
         operatorName: active.operator_name || operatorName || operatorId,
         openedAt: active.opened_at,
@@ -226,20 +231,19 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
   const zTicketData: ShiftReportPrintData | null = closed
     ? {
         kind: "Z",
-        businessName: BUSINESS_NAME,
         emissionPoint: closed.emission_point || report?.shift?.emission_point || emissionPoint,
         operatorName: closed.operator_name || report?.shift?.operator_name || operatorName || operatorId,
         openedAt: closed.opened_at ?? report?.shift?.opened_at,
         generatedAt: report?.generated_at,
         closedAt: closed.closed_at,
         openingCash: closed.opening_cash ?? 0,
-        cashSales: closed.cash_sales ?? report?.shift?.cash_sales ?? 0,
-        cardSales: closed.card_sales ?? report?.shift?.card_sales ?? 0,
-        transferSales: closed.transfer_sales ?? report?.shift?.transfer_sales ?? 0,
+        cashSales: closedCashSales,
+        cardSales: closedCardSales,
+        transferSales: closedTransferSales,
         totalSales:
           closed.total_sales ??
           report?.shift?.total_sales ??
-          (closed.cash_sales ?? 0) + (closed.card_sales ?? 0) + (closed.transfer_sales ?? 0),
+          closedCashSales + closedCardSales + closedTransferSales,
         cashIn: closed.cash_in ?? report?.shift?.cash_in ?? 0,
         cashOut: closed.cash_out ?? report?.shift?.cash_out ?? 0,
         expectedCash: closed.expected_cash ?? report?.shift?.expected_cash ?? 0,
@@ -247,7 +251,7 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
         differenceCash: closedDifferenceCents ?? undefined,
         differenceReason: closed.difference_reason ?? report?.shift?.difference_reason ?? undefined,
         zFolio: closed.z_folio ?? report?.shift?.z_folio ?? undefined,
-        breakdown: resolveShiftBreakdown(report),
+        breakdown: activeBreakdown,
       }
     : null;
 
@@ -257,7 +261,7 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
-      <div className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl ${active || closed ? "max-w-xl" : "max-w-3xl"}`}>
+      <div className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl ${active || closed ? "max-w-3xl" : "max-w-xl"}`}>
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
             <Wallet className="h-4 w-4 text-accent-brand" aria-hidden="true" />
