@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { Badge, Button, Card, Input, cn, formatFullDateTime, formatRelativeTime } from "@payments/common";
-import type { Business, Order, UnpaidOrderOrigin } from "../../lib/api";
+import { classifyOrderOrigin, type Business, type Order, type UnpaidOrderOrigin } from "../../lib/api";
 import { formatScaledMoney } from "../../lib/quantity";
 
 interface Props {
@@ -26,25 +26,20 @@ const ORIGIN_TABS: { value: UnpaidOrderOrigin; label: string }[] = [
 ];
 
 function channelLabel(order: Order): string {
-  const appId = (order.app_id ?? "").toLowerCase();
-  const type = (order.order_type ?? "").toUpperCase();
-  const channel = (order.source_channel ?? "").toUpperCase();
+  const type = String(order.order_type ?? "").trim().toUpperCase();
+  const channel = String(order.source_channel ?? "").trim().toUpperCase();
 
-  if (appId === "ware-kitchen" || channel === "KITCHEN") return "Cocina";
-  if (appId === "ware-retail" || channel === "POS") return "Tienda";
   if (channel === "WHATSAPP" || type === "WHATSAPP") return "WhatsApp";
   if (channel === "INSTAGRAM" || type === "INSTAGRAM") return "Instagram";
-  if (channel === "WEB" || type === "ECOMMERCE") return "Web";
-  if (type === "DINE_IN") return "Cocina";
-  return channel || type || "—";
+  if (channel === "WEB" || channel === "ECOMMERCE" || type === "ECOMMERCE") return "Web";
+  return classifyOrderOrigin(order) === "KITCHEN" ? "Cocina" : "Tienda";
 }
 
 function channelVariant(order: Order): "default" | "secondary" | "accent" | "outline" {
-  const appId = (order.app_id ?? "").toLowerCase();
-  const type = (order.order_type ?? "").toUpperCase();
-  const channel = (order.source_channel ?? "").toUpperCase();
-  if (appId === "ware-kitchen" || channel === "KITCHEN" || type === "DINE_IN") return "accent";
-  if (["WHATSAPP", "INSTAGRAM", "ECOMMERCE"].includes(type) || ["WHATSAPP", "INSTAGRAM", "WEB"].includes(channel)) return "secondary";
+  const type = String(order.order_type ?? "").trim().toUpperCase();
+  const channel = String(order.source_channel ?? "").trim().toUpperCase();
+  if (["WHATSAPP", "INSTAGRAM", "WEB"].includes(channel) || ["WHATSAPP", "INSTAGRAM", "ECOMMERCE"].includes(type)) return "secondary";
+  if (classifyOrderOrigin(order) === "KITCHEN") return "accent";
   return "outline";
 }
 
