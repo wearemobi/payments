@@ -193,6 +193,8 @@ export async function fetchBusinesses(): Promise<Business[]> {
 }
 
 // --- SPEC-WPAY2: cash shifts (SPEC-W135 backend) ---
+export type ShiftMode = "PARALLEL" | "SEQUENTIAL";
+
 export interface CashShiftMovement {
   id: string;
   shift_id: string;
@@ -228,6 +230,8 @@ export interface CashShift {
   opened_at?: string;
   closed_at?: string | null;
   notes?: string;
+  handover_from_shift_id?: string | null;
+  handover_by_user_id?: string | null;
 }
 
 export interface ShiftMovementSummary {
@@ -255,6 +259,32 @@ export interface CashShiftReport {
   };
 }
 
+export interface CashShiftSettings {
+  tenant_id?: string;
+  emission_point?: string;
+  mode: ShiftMode;
+  updated_by?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface HandoffShiftInput {
+  counted_cash: number;
+  difference_reason?: string;
+  incoming_operator_id: string;
+  notes?: string;
+}
+
+export interface HandoffShiftResult {
+  outgoing_shift: CashShift;
+  incoming_shift: CashShift;
+  report: CashShiftReport;
+}
+
+function normalizeShiftMode(value: unknown): ShiftMode {
+  return value === "SEQUENTIAL" ? "SEQUENTIAL" : "PARALLEL";
+}
+
 async function shiftFetch<T>(path: string, init: RequestInit = {}, fallback: string): Promise<T> {
   const token = useAuthStore.getState().token;
   const headers = new Headers(init.headers);
@@ -275,14 +305,69 @@ async function shiftFetch<T>(path: string, init: RequestInit = {}, fallback: str
     }
   }
   if (!response.ok) {
-    const err = new Error(parseApiError(data, fallback)) as Error & { status?: number };
+    const err = new Error(parseApiError(data, fallback)) as Error & { status?: number; type?: string };
     err.status = response.status;
+    const problemType = (data as { type?: unknown } | null)?.type;
+    if (typeof problemType === "string" && problemType.trim() !== "") {
+      err.type = problemType.trim();
+    }
     throw err;
   }
   if (text && data === null) {
     throw new Error(fallback);
   }
   return data as T;
+}
+
+export async function getCurrentShiftByPoint(
+  emissionPoint = getCurrentEmissionPoint(useAuthStore.getState().businessId),
+): Promise<CashShift | null> {
+  const qs = new URLSearchParams({ emission_point: emissionPoint });
+  try {
+    return await shiftFetch<CashShift>(
+      `/v1/shifts/current?${qs.toString()}`,
+      {},
+      "No se pudo consultar el turno del punto de emisión.",
+    );
+  } catch (e) {
+    if ((e as { status?: number } | null)?.status === 404) return null;
+    throw e;
+  }
+}
+
+export async function getShiftSettings(
+  emissionPoint = getCurrentEmissionPoint(useAuthStore.getState().businessId),
+): Promise<CashShiftSettings> {
+  const qs = new URLSearchParams({ emission_point: emissionPoint });
+  const data = await shiftFetch<CashShiftSettings>(
+    `/v1/shifts/settings?${qs.toString()}`,
+    {},
+    "No se pudo consultar la modalidad de caja.",
+  );
+  return { ...(data ?? {}), mode: normalizeShiftMode(data?.mode) };
+}
+
+export async function upsertShiftSettings(input: {
+  emission_point: string;
+  mode: ShiftMode;
+}): Promise<CashShiftSettings> {
+  const data = await shiftFetch<CashShiftSettings>(
+    "/v1/shifts/settings",
+    { method: "PUT", body: JSON.stringify(input) },
+    "No se pudo guardar la modalidad de caja.",
+  );
+  return { ...(data ?? {}), mode: normalizeShiftMode(data?.mode) };
+}
+
+export async function handoffShift(
+  shiftId: string,
+  input: HandoffShiftInput,
+): Promise<HandoffShiftResult> {
+  return shiftFetch<HandoffShiftResult>(
+    `/v1/shifts/${encodeURIComponent(shiftId)}/handoff`,
+    { method: "POST", body: JSON.stringify(input) },
+    "No se pudo completar el cambio de turno.",
+  );
 }
 
 export async function fetchCurrentShift(
