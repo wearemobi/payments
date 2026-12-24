@@ -70,16 +70,25 @@ export interface UnpaidOrdersFilter {
 }
 
 const KITCHEN_TYPES = new Set(["DINE_IN", "TAKEAWAY", "DELIVERY"]);
-const RETAIL_TYPES = new Set(["ECOMMERCE", "WHATSAPP", "INSTAGRAM", "POS", "CALL_CENTER"]);
+const RETAIL_CHANNELS = new Set(["POS", "WHATSAPP", "INSTAGRAM", "WEB", "ECOMMERCE", "CALL_CENTER"]);
+
+export function classifyOrderOrigin(order: Order): "KITCHEN" | "RETAIL" {
+  const appId = String((order as { app_id?: string }).app_id ?? "").trim().toLowerCase();
+  if (appId === "ware-kitchen") return "KITCHEN";
+  if (appId === "ware-retail") return "RETAIL";
+
+  const channel = String(order.source_channel ?? "").trim().toUpperCase();
+  if (channel === "KITCHEN") return "KITCHEN";
+  if (RETAIL_CHANNELS.has(channel)) return "RETAIL";
+
+  const type = String(order.order_type ?? "").trim().toUpperCase();
+  if (KITCHEN_TYPES.has(type)) return "KITCHEN";
+  return "RETAIL";
+}
 
 export function matchesOrigin(order: Order, origin: UnpaidOrderOrigin): boolean {
   if (origin === "ALL") return true;
-  const type = String(order.order_type ?? "").toUpperCase();
-  const appId = String((order as unknown as { app_id?: string }).app_id ?? "").toLowerCase();
-  if (origin === "KITCHEN") {
-    return appId === "ware-kitchen" || KITCHEN_TYPES.has(type);
-  }
-  return appId === "ware-retail" || RETAIL_TYPES.has(type);
+  return classifyOrderOrigin(order) === origin;
 }
 
 export async function fetchCashiers(): Promise<Cashier[]> {

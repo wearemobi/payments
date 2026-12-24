@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OrderQueuePanel from "../src/components/pay/OrderQueuePanel";
 import OrderSettlementPanel from "../src/components/pay/OrderSettlementPanel";
-import { fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order, type OrderItem } from "../src/lib/api";
+import { classifyOrderOrigin, fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order, type OrderItem } from "../src/lib/api";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
@@ -146,6 +146,76 @@ describe("SPEC-WPAY1 payments satellite", () => {
     expect(screen.getByText(/Ana/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /#ORD-1/i }));
     expect(onSelect).toHaveBeenCalled();
+  });
+});
+
+describe("payments#24 — clasificación mutuamente excluyente de origen", () => {
+  afterEach(() => {
+    cleanup();
+    apiMock.get.mockReset();
+    apiMock.post.mockReset();
+  });
+
+  it("clasifica ware-retail + TAKEAWAY/DELIVERY solo en Tienda", () => {
+    // Regression: payments#24
+    for (const orderType of ["TAKEAWAY", "DELIVERY"]) {
+      const order = { id: "r1", app_id: "ware-retail", order_type: orderType } as Order;
+      expect(classifyOrderOrigin(order)).toBe("RETAIL");
+      expect(matchesOrigin(order, "RETAIL")).toBe(true);
+      expect(matchesOrigin(order, "KITCHEN")).toBe(false);
+    }
+  });
+
+  it("clasifica ware-kitchen + POS solo en Cocina", () => {
+    // Regression: payments#24
+    const order = { id: "k1", app_id: "ware-kitchen", order_type: "POS", source_channel: "POS" } as unknown as Order;
+    expect(classifyOrderOrigin(order)).toBe("KITCHEN");
+    expect(matchesOrigin(order, "KITCHEN")).toBe(true);
+    expect(matchesOrigin(order, "RETAIL")).toBe(false);
+  });
+
+  it("respeta source_channel explícito y fallbacks sin app_id con partición exclusiva", () => {
+    // Regression: payments#24
+    const cases: Array<{ order: Order; expected: "KITCHEN" | "RETAIL" }> = [
+      { order: { id: "c1", source_channel: "KITCHEN", order_type: "POS" } as unknown as Order, expected: "KITCHEN" },
+      { order: { id: "c2", source_channel: "WHATSAPP", order_type: "TAKEAWAY" } as Order, expected: "RETAIL" },
+      { order: { id: "c3", order_type: "DINE_IN" } as Order, expected: "KITCHEN" },
+      { order: { id: "c4", order_type: "POS" } as unknown as Order, expected: "RETAIL" },
+    ];
+    for (const { order, expected } of cases) {
+      expect(classifyOrderOrigin(order)).toBe(expected);
+      expect(matchesOrigin(order, "KITCHEN")).not.toBe(matchesOrigin(order, "RETAIL"));
+      expect(matchesOrigin(order, expected)).toBe(true);
+      expect(matchesOrigin(order, "ALL")).toBe(true);
+    }
+  });
+
+  it("muestra el badge de canal coherente con la pestaña de origen", () => {
+    // Regression: payments#24
+    render(
+      <OrderQueuePanel
+        orders={[
+          { id: "r9", display_id: "#ORD-9", customer_name: "Ana", total_amount: 125000, app_id: "ware-retail", order_type: "TAKEAWAY", status: "READY", created_at: new Date().toISOString() } as any,
+        ]}
+        selectedOrderId={null}
+        onSelect={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+        origin="RETAIL"
+        onOriginChange={vi.fn()}
+        businesses={[]}
+        activeBusinessId=""
+        onBusinessChange={vi.fn()}
+        loading={false}
+        error=""
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("#ORD-9")).toBeInTheDocument();
+    // 1 tab "Tienda" + 1 badge "Tienda"; "Cocina" solo aparece como tab.
+    expect(screen.getAllByText("Tienda")).toHaveLength(2);
+    expect(screen.getAllByText("Cocina")).toHaveLength(1);
   });
 });
 
