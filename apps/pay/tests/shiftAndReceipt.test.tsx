@@ -94,9 +94,10 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
     fireEvent.click(screen.getByRole("button", { name: /Abrir caja/i }));
     await waitFor(() => expect(shiftApi.openShift).toHaveBeenCalled());
 
-    await screen.findByText(/Cierre Definitivo Z|Corte X \/ Cierre Z/i);
+    const closeOption = await screen.findByRole("button", { name: /Cierre Definitivo Z/i });
+    fireEvent.click(closeOption);
     fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "30.00" } });
     fireEvent.click(screen.getByRole("button", { name: /Cerrar turno \(Z\)/i }));
-    await waitFor(() => expect(shiftApi.closeShift).toHaveBeenCalledWith("s1", { counted_cash: 300000 }));
+    await waitFor(() => expect(shiftApi.closeShift).toHaveBeenCalledWith("s1", { counted_cash: 300000, difference_reason: undefined }));
   });
 });

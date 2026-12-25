@@ -417,7 +417,7 @@ export async function fetchShiftReport(shiftId: string): Promise<CashShiftReport
 
 export async function closeShift(
   shiftId: string,
-  input: { counted_cash: number; notes?: string },
+  input: { counted_cash: number; difference_reason?: string; notes?: string },
 ): Promise<{ shift: CashShift; report: CashShiftReport }> {
   return shiftFetch<{ shift: CashShift; report: CashShiftReport }>(
     `/v1/shifts/${shiftId}/close`,

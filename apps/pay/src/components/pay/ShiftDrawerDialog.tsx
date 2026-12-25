@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader2, Wallet, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowLeftRight,
+  ChevronRight,
+  ClipboardCheck,
+  Loader2,
+  Lock,
+  Printer,
+  Wallet,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Badge, Button, Input } from "@payments/common";
 import {
   closeShift,
@@ -36,6 +48,40 @@ interface Props {
 }
 
 const CLOSE_ROLES = ["MANAGER", "ADMIN"];
+const MIN_DIFFERENCE_REASON_LEN = 4;
+
+type ShiftMenuView = "main" | "corte-x" | "caja-chica" | "ticket-x" | "cierre-z";
+
+function ShiftMenuOption({
+  icon: Icon,
+  title,
+  subtitle,
+  onClick,
+}: {
+  icon: LucideIcon;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+        </span>
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+  );
+}
 
 function shiftBadge(status?: string) {
   if (status === "OPEN") return <Badge variant="default">OPEN</Badge>;
@@ -90,10 +136,13 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
   const [movementType, setMovementType] = useState<"CASH_IN" | "CASH_OUT">("CASH_IN");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
+  const [movementReference, setMovementReference] = useState("");
   const [countedCash, setCountedCash] = useState("");
+  const [differenceReason, setDifferenceReason] = useState("");
   const [controlCountedCash, setControlCountedCash] = useState("");
   const [ticketWidth, setTicketWidth] = useState<ThermalPaperWidth>("80mm");
   const [showTicket, setShowTicket] = useState(false);
+  const [menuView, setMenuView] = useState<ShiftMenuView>("main");
   const [shiftMode, setShiftMode] = useState<ShiftMode>("PARALLEL");
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffResult, setHandoffResult] = useState<HandoffShiftResult | null>(null);
@@ -104,8 +153,11 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
     setLoading(true);
     setError("");
     setCountedCash("");
+    setDifferenceReason("");
     setControlCountedCash("");
+    setMovementReference("");
     setShowTicket(false);
+    setMenuView("main");
     setHandoffOpen(false);
     setHandoffResult(null);
     setShiftMode("PARALLEL");
@@ -177,15 +229,19 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
     const scaled = parseMoneyInput(movementAmount);
     if (scaled == null || scaled <= 0) return setError("Ingresa un monto mayor a 0.");
     if (!movementReason.trim()) return setError("La razón del movimiento es requerida.");
+    if (movementType === "CASH_OUT" && !movementReference.trim()) {
+      return setError("Ingresa el comprobante o referencia de la salida.");
+    }
     setBusy(true); setError("");
     try {
       await recordShiftMovement(shift.id, {
         movement_type: movementType,
         amount: scaled,
         reason: movementReason.trim(),
+        reference: movementReference.trim() || undefined,
         operator_id: operatorId,
       });
-      setMovementAmount(""); setMovementReason("");
+      setMovementAmount(""); setMovementReason(""); setMovementReference("");
       await refresh(shift.id);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo registrar el movimiento."); }
     finally { setBusy(false); }
@@ -195,14 +251,24 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
     if (!shift) return;
     const scaled = parseMoneyInput(countedCash);
     if (scaled == null) return setError("Ingresa el efectivo contado.");
+    const diffCents = roundToCents(scaled - expectedCash);
+    const trimmedReason = differenceReason.trim();
+    if (diffCents !== 0 && trimmedReason.length < MIN_DIFFERENCE_REASON_LEN) {
+      return setError(`Ingresa el motivo de la diferencia (mínimo ${MIN_DIFFERENCE_REASON_LEN} caracteres).`);
+    }
     setBusy(true); setError("");
     try {
-      const result = await closeShift(shift.id, { counted_cash: scaled });
+      const result = await closeShift(shift.id, {
+        counted_cash: scaled,
+        difference_reason: diffCents !== 0 ? trimmedReason : undefined,
+      });
       setShift(result.shift);
       setReport(result.report);
       setCountedCash("");
+      setDifferenceReason("");
       setControlCountedCash("");
       setShowTicket(false);
+      setMenuView("main");
       onShiftChange?.(result.shift.status === "OPEN" ? result.shift : null);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo cerrar el turno."); }
     finally { setBusy(false); }
@@ -238,6 +304,10 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
 
   const parsedCounted = parseMoneyInput(countedCash);
   const countedDifferenceCents = parsedCounted != null ? roundToCents(parsedCounted - expectedCash) : null;
+  const referenceRequired = movementType === "CASH_OUT";
+  const referenceMissing = referenceRequired && movementReference.trim() === "";
+  const differenceRequired = countedDifferenceCents != null && countedDifferenceCents !== 0;
+  const differenceReasonInvalid = differenceRequired && differenceReason.trim().length < MIN_DIFFERENCE_REASON_LEN;
   const controlCountedScaled = parseMoneyInput(controlCountedCash);
   const controlDifferenceCents = controlCountedScaled != null ? roundToCents(controlCountedScaled - expectedCash) : null;
   const closedRawDifference = closed?.difference_cash ?? report?.shift?.difference_cash;
@@ -383,106 +453,181 @@ export default function ShiftDrawerDialog({ open, onClose, onShiftChange }: Prop
 
             {active && (
               <>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>Punto de emisión: <strong className="text-foreground">{active.emission_point || emissionPoint}</strong></span>
-                  <span>Operador: <strong className="text-foreground">{active.operator_name || operatorName || operatorId}</strong></span>
-                  {active.opened_at && <span>Apertura: {formatReportTimestamp(active.opened_at)}</span>}
-                  {report?.generated_at && <span>Generado: {formatReportTimestamp(report.generated_at)}</span>}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Fondo inicial</p><p className="font-bold">{formatScaledMoney(openingCashValue)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas efectivo</p><p className="font-bold">{formatScaledMoney(cashSales)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas tarjeta</p><p className="font-bold">{formatScaledMoney(cardSales)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas transferencia</p><p className="font-bold">{formatScaledMoney(transferSales)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Total ventas</p><p className="font-bold">{formatScaledMoney(totalSales)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Entradas</p><p className="font-bold">{formatScaledMoney(cashIn)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Salidas</p><p className="font-bold">{formatScaledMoney(cashOut)}</p></div>
-                  <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Efectivo esperado</p><p className="font-bold">{formatScaledMoney(expectedCash)}</p></div>
-                </div>
-
-                <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                  <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Desglose por tipo</h3><span className="text-[11px] text-muted-foreground">Ventas: {activeSaleCount}</span></div>
-                  {activeBreakdown.length === 0 ? <p className="text-xs text-muted-foreground">Sin movimientos registrados.</p> : (
-                    <table className="w-full text-xs"><thead><tr className="text-left text-muted-foreground"><th className="py-1 font-medium">Tipo</th><th className="py-1 text-right font-medium">Cant.</th><th className="py-1 text-right font-medium">Monto</th></tr></thead><tbody>
-                      {activeBreakdown.map((row) => (<tr key={row.movement_type} className="border-t border-border"><td className="py-1">{movementTypeLabel(row.movement_type)}</td><td className="py-1 text-right font-mono">{row.count}</td><td className="py-1 text-right font-mono">{formatScaledMoney(row.amount)}</td></tr>))}
-                    </tbody></table>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                  <h3 className="text-sm font-semibold">Conteo de control X</h3>
-                  <p className="text-[11px] text-muted-foreground">Control local: no cierra el turno ni se guarda.</p>
-                  <label className="flex flex-col gap-1 text-xs font-medium">Conteo de control (USD)
-                    <Input inputMode="decimal" value={controlCountedCash} onChange={(e) => setControlCountedCash(sanitizeMoneyInput(e.target.value))} />
-                  </label>
-                  {controlDifferenceCents != null && <p className="text-xs text-muted-foreground">Diferencia local: <span className="font-mono font-semibold">{formatScaledMoney(controlDifferenceCents)}</span></p>}
-                </div>
-
-                {shiftMode === "PARALLEL" && (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                    <h3 className="text-sm font-semibold">Entrega de turno</h3>
-                    <p className="text-xs text-muted-foreground"><strong className="text-foreground">Ruta con supervisor (MANAGER/ADMIN):</strong> ejecutar el Cierre Z para sellar la responsabilidad y abrir un turno nuevo con el fondo declarado por el entrante.</p>
-                    <p className="text-xs text-muted-foreground"><strong className="text-foreground">Ruta sin supervisor:</strong> imprimir el Corte X de entrega con el conteo y las firmas; un supervisor debe cerrar el Z. El turno saliente puede permanecer abierto.</p>
+                {menuView !== "main" && (
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setMenuView("main")} disabled={busy}>
+                      <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
+                      Volver
+                    </Button>
                   </div>
                 )}
-                {shiftMode === "SEQUENTIAL" && (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                    <h3 className="text-sm font-semibold">Cambio de turno</h3>
-                    {canCloseShift ? (
-                      <>
-                        <p className="text-xs text-muted-foreground">La caja está en modalidad secuencial: un solo turno abierto por punto. Al cambiar de turno se cierra el turno Z del saliente y se abre uno nuevo para el operador entrante con el efectivo contado como fondo inicial.</p>
-                        <Button type="button" variant="accent" onClick={() => setHandoffOpen(true)} disabled={busy}>Cambiar turno</Button>
-                      </>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">El cambio de turno lo realiza un gerente o administrador. Pide a tu supervisor que entregue la caja al siguiente operador.</p>
+
+                {menuView === "main" && (
+                  <>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>Punto de emisión: <strong className="text-foreground">{active.emission_point || emissionPoint}</strong></span>
+                      <span>Operador: <strong className="text-foreground">{active.operator_name || operatorName || operatorId}</strong></span>
+                      {active.opened_at && <span>Apertura: {formatReportTimestamp(active.opened_at)}</span>}
+                      {report?.generated_at && <span>Generado: {formatReportTimestamp(report.generated_at)}</span>}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Fondo inicial</p><p className="font-bold">{formatScaledMoney(openingCashValue)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas efectivo</p><p className="font-bold">{formatScaledMoney(cashSales)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas tarjeta</p><p className="font-bold">{formatScaledMoney(cardSales)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Ventas transferencia</p><p className="font-bold">{formatScaledMoney(transferSales)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Total ventas</p><p className="font-bold">{formatScaledMoney(totalSales)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Entradas</p><p className="font-bold">{formatScaledMoney(cashIn)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Salidas</p><p className="font-bold">{formatScaledMoney(cashOut)}</p></div>
+                      <div className="rounded-lg border border-border p-3"><p className="text-[11px] text-muted-foreground">Efectivo esperado</p><p className="font-bold">{formatScaledMoney(expectedCash)}</p></div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Desglose por tipo</h3><span className="text-[11px] text-muted-foreground">Ventas: {activeSaleCount}</span></div>
+                      {activeBreakdown.length === 0 ? <p className="text-xs text-muted-foreground">Sin movimientos registrados.</p> : (
+                        <table className="w-full text-xs"><thead><tr className="text-left text-muted-foreground"><th className="py-1 font-medium">Tipo</th><th className="py-1 text-right font-medium">Cant.</th><th className="py-1 text-right font-medium">Monto</th></tr></thead><tbody>
+                          {activeBreakdown.map((row) => (<tr key={row.movement_type} className="border-t border-border"><td className="py-1">{movementTypeLabel(row.movement_type)}</td><td className="py-1 text-right font-mono">{row.count}</td><td className="py-1 text-right font-mono">{formatScaledMoney(row.amount)}</td></tr>))}
+                        </tbody></table>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <ShiftMenuOption
+                        icon={ClipboardCheck}
+                        title={shiftMode === "SEQUENTIAL" ? "Corte X y Cambio de turno" : "Corte X y Entrega de turno"}
+                        subtitle={shiftMode === "SEQUENTIAL" ? "Conteo de control y cambio de turno secuencial" : "Conteo de control local y guía con/sin supervisor"}
+                        onClick={() => setMenuView("corte-x")}
+                      />
+                      <ShiftMenuOption
+                        icon={ArrowLeftRight}
+                        title="Caja chica y Movimientos"
+                        subtitle={`Registrar entrada o salida · ${report?.movement_count ?? reportMovements.length} movimientos`}
+                        onClick={() => setMenuView("caja-chica")}
+                      />
+                      <ShiftMenuOption
+                        icon={Printer}
+                        title="Ticket térmico X"
+                        subtitle="Vista previa e impresión en 80mm / 58mm"
+                        onClick={() => setMenuView("ticket-x")}
+                      />
+                      {canCloseShift && (
+                        <ShiftMenuOption
+                          icon={Lock}
+                          title="Cierre Definitivo Z"
+                          subtitle="Arqueo final, diferencia y cierre de turno"
+                          onClick={() => setMenuView("cierre-z")}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {menuView === "corte-x" && (
+                  <>
+                    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                      <h3 className="text-sm font-semibold">Conteo de control X</h3>
+                      <p className="text-[11px] text-muted-foreground">Control local: no cierra el turno ni se guarda.</p>
+                      <label className="flex flex-col gap-1 text-xs font-medium">Conteo de control (USD)
+                        <Input inputMode="decimal" value={controlCountedCash} onChange={(e) => setControlCountedCash(sanitizeMoneyInput(e.target.value))} />
+                      </label>
+                      {controlDifferenceCents != null && <p className="text-xs text-muted-foreground">Diferencia local: <span className="font-mono font-semibold">{formatScaledMoney(controlDifferenceCents)}</span></p>}
+                    </div>
+
+                    {shiftMode === "PARALLEL" && (
+                      <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                        <h3 className="text-sm font-semibold">Entrega de turno</h3>
+                        <p className="text-xs text-muted-foreground"><strong className="text-foreground">Ruta con supervisor (MANAGER/ADMIN):</strong> ejecutar el Cierre Z para sellar la responsabilidad y abrir un turno nuevo con el fondo declarado por el entrante.</p>
+                        <p className="text-xs text-muted-foreground"><strong className="text-foreground">Ruta sin supervisor:</strong> imprimir el Corte X de entrega con el conteo y las firmas; un supervisor debe cerrar el Z. El turno saliente puede permanecer abierto.</p>
+                      </div>
                     )}
+                    {shiftMode === "SEQUENTIAL" && (
+                      <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                        <h3 className="text-sm font-semibold">Cambio de turno</h3>
+                        {canCloseShift ? (
+                          <>
+                            <p className="text-xs text-muted-foreground">La caja está en modalidad secuencial: un solo turno abierto por punto. Al cambiar de turno se cierra el turno Z del saliente y se abre uno nuevo para el operador entrante con el efectivo contado como fondo inicial.</p>
+                            <Button type="button" variant="accent" onClick={() => setHandoffOpen(true)} disabled={busy}>Cambiar turno</Button>
+                          </>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">El cambio de turno lo realiza un gerente o administrador. Pide a tu supervisor que entregue la caja al siguiente operador.</p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {menuView === "caja-chica" && (
+                  <>
+                    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                      <h3 className="text-sm font-semibold">Movimiento de caja chica</h3>
+                      <div className="flex gap-2">
+                        <Button type="button" variant={movementType === "CASH_IN" ? "default" : "outline"} size="sm" onClick={() => setMovementType("CASH_IN")}>Entrada</Button>
+                        <Button type="button" variant={movementType === "CASH_OUT" ? "default" : "outline"} size="sm" onClick={() => setMovementType("CASH_OUT")}>Salida</Button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1 text-xs font-medium">Monto (USD)<Input inputMode="decimal" value={movementAmount} onChange={(e) => setMovementAmount(sanitizeMoneyInput(e.target.value))} /></label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">Razón<Input value={movementReason} onChange={(e) => setMovementReason(e.target.value)} /></label>
+                      </div>
+                      {referenceRequired && (
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Comprobante / referencia
+                          <Input
+                            value={movementReference}
+                            onChange={(e) => setMovementReference(e.target.value)}
+                            aria-invalid={referenceMissing}
+                            aria-required="true"
+                            data-invalid={referenceMissing || undefined}
+                          />
+                        </label>
+                      )}
+                      <Button variant="outline" onClick={() => void handleMovement()} disabled={busy || referenceMissing}>Registrar movimiento</Button>
+                    </div>
+
+                    {reportMovements.length > 0 && (
+                      <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                        <h3 className="text-sm font-semibold">Movimientos ({report?.movement_count ?? reportMovements.length})</h3>
+                        <ul className="flex flex-col gap-1 text-xs">
+                          {reportMovements.map((m, i) => (
+                            <li key={m.id ?? i} className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1">
+                              <span>{movementTypeLabel(m.movement_type)} · {m.reason || "—"}</span>
+                              <span className="font-mono">{formatScaledMoney(m.amount)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {menuView === "ticket-x" && xTicketData && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+                    <h3 className="text-sm font-semibold">Ticket térmico X</h3>
+                    <ShiftReportPrint data={xTicketData} width={ticketWidth} onWidthChange={setTicketWidth} printLabel="Imprimir Corte X" />
                   </div>
                 )}
 
-                <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                  <h3 className="text-sm font-semibold">Movimiento de caja chica</h3>
-                  <div className="flex gap-2">
-                    <Button type="button" variant={movementType === "CASH_IN" ? "default" : "outline"} size="sm" onClick={() => setMovementType("CASH_IN")}>Entrada</Button>
-                    <Button type="button" variant={movementType === "CASH_OUT" ? "default" : "outline"} size="sm" onClick={() => setMovementType("CASH_OUT")}>Salida</Button>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1 text-xs font-medium">Monto (USD)<Input inputMode="decimal" value={movementAmount} onChange={(e) => setMovementAmount(sanitizeMoneyInput(e.target.value))} /></label>
-                    <label className="flex flex-col gap-1 text-xs font-medium">Razón<Input value={movementReason} onChange={(e) => setMovementReason(e.target.value)} /></label>
-                  </div>
-                  <Button variant="outline" onClick={() => void handleMovement()} disabled={busy}>Registrar movimiento</Button>
-                </div>
-
-                {reportMovements.length > 0 && (
+                {menuView === "cierre-z" && canCloseShift && (
                   <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                    <h3 className="text-sm font-semibold">Movimientos ({report?.movement_count ?? reportMovements.length})</h3>
-                    <ul className="flex flex-col gap-1 text-xs">
-                      {reportMovements.map((m, i) => (
-                        <li key={m.id ?? i} className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1">
-                          <span>{movementTypeLabel(m.movement_type)} · {m.reason || "—"}</span>
-                          <span className="font-mono">{formatScaledMoney(m.amount)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {canCloseShift && (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                    <h3 className="text-sm font-semibold">Corte X / Cierre Z</h3>
+                    <h3 className="text-sm font-semibold">Cierre Definitivo Z</h3>
+                    <p className="text-xs text-muted-foreground">Efectivo esperado: <span className="font-mono font-semibold text-foreground">{formatScaledMoney(expectedCash)}</span></p>
                     <label className="flex flex-col gap-1 text-xs font-medium">Efectivo contado (USD)<Input inputMode="decimal" value={countedCash} onChange={(e) => setCountedCash(sanitizeMoneyInput(e.target.value))} /></label>
                     {countedDifferenceCents != null && <p className="text-xs text-muted-foreground">Diferencia: <span className="font-mono font-semibold">{formatScaledMoney(countedDifferenceCents)}</span></p>}
-                    <Button variant="accent" onClick={() => void handleClose()} disabled={busy}>Cerrar turno (Z)</Button>
+                    {differenceRequired && (
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Motivo de diferencia
+                        <Input
+                          value={differenceReason}
+                          onChange={(e) => setDifferenceReason(e.target.value)}
+                          placeholder="Mínimo 4 caracteres."
+                          aria-invalid={differenceReasonInvalid}
+                          aria-required="true"
+                        />
+                        {differenceReasonInvalid && <span className="text-[11px] text-destructive">Mínimo {MIN_DIFFERENCE_REASON_LEN} caracteres.</span>}
+                      </label>
+                    )}
+                    <Button variant="accent" onClick={() => void handleClose()} disabled={busy || parsedCounted == null || differenceReasonInvalid}>Cerrar turno (Z)</Button>
                   </div>
                 )}
-
-                <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">Ticket térmico X</h3>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setShowTicket((v) => !v)} aria-expanded={showTicket}>{showTicket ? "Ocultar ticket X" : "Ver ticket X"}</Button>
-                  </div>
-                  {showTicket && xTicketData && <ShiftReportPrint data={xTicketData} width={ticketWidth} onWidthChange={setTicketWidth} printLabel="Imprimir Corte X" />}
-                </div>
               </>
             )}
 
