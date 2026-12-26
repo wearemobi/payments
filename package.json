@@ -10,8 +10,7 @@
     "lint": "pnpm -r run lint",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r run typecheck",
-    "deploy:pay": "pnpm --filter @payments/pay run deploy",
-    "api:gen": "openapi-typescript ../wared/api/openapi.yaml -o packages/common/src/api/schema.d.ts"
+    "deploy:pay": "pnpm --filter @payments/pay run deploy"
   },
   "devDependencies": {
     "openapi-typescript": "^7.6.1",

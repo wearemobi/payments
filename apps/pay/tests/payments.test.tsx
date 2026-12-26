@@ -6,13 +6,16 @@ import { classifyOrderOrigin, fetchUnpaidOrders, matchesOrigin, submitOrderCheck
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
-vi.mock("@payments/common", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@payments/common")>();
+vi.mock("@wearemobi/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@wearemobi/api")>();
   return {
     ...actual,
-    createApiClient: () => ({ GET: apiMock.get, POST: apiMock.post }),
+    createMobiApiClient: () => ({
+      GET: apiMock.get,
+      POST: apiMock.post,
+      use: vi.fn(),
+    }),
     parseApiError: (_: unknown, fallback: string) => fallback,
-    resolveTenantId: () => "tenant_test",
   };
 });
 

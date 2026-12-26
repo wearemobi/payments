@@ -1,11 +1,11 @@
-import { useSatelliteTheme } from "@payments/common";
+import { useTheme } from "@wearemobi/ui";
 import { useAuthStore } from "./store/auth";
 import LoginScreen from "./components/auth/LoginScreen";
 import PayScreen from "./components/pay/PayScreen";
 
 export default function App() {
   const token = useAuthStore((state) => state.token);
-  const { theme, toggleTheme } = useSatelliteTheme("ware-pay.theme");
+  const { theme, toggleTheme } = useTheme("ware-pay.theme");
 
   if (!token) {
     return <LoginScreen />;

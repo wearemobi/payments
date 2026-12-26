@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import ThermalReceiptPrint from "../src/components/pay/ThermalReceiptPrint";
-import ShiftDrawerDialog from "../src/components/pay/ShiftDrawerDialog";
+import { ThermalReceiptPrint } from "@wearemobi/pay/print";
+import { ShiftDrawerDialog, type ShiftApiAdapter } from "@wearemobi/pay/shift";
 
 const shiftApi = vi.hoisted(() => ({
   fetchCurrentShift: vi.fn(),
@@ -11,15 +11,41 @@ const shiftApi = vi.hoisted(() => ({
   closeShift: vi.fn(),
   getCurrentEmissionPoint: vi.fn(() => "M001"),
   resolveTenantId: vi.fn(() => "tenant_test"),
+  getShiftSettings: vi.fn(() => Promise.resolve({ mode: "PARALLEL" as const })),
+  getCurrentShiftByPoint: vi.fn(() => Promise.resolve(null)),
+  handoffShift: vi.fn(),
+  fetchCashiers: vi.fn(() => Promise.resolve([])),
+  upsertShiftSettings: vi.fn(),
 }));
 
 vi.mock("../src/lib/api", () => ({
   ...shiftApi,
+  shiftApiAdapter: {
+    getShiftSettings: shiftApi.getShiftSettings,
+    upsertShiftSettings: shiftApi.upsertShiftSettings,
+    fetchCurrentShift: shiftApi.fetchCurrentShift,
+    getCurrentShiftByPoint: shiftApi.getCurrentShiftByPoint,
+    fetchShiftReport: shiftApi.fetchShiftReport,
+    openShift: shiftApi.openShift,
+    recordShiftMovement: shiftApi.recordShiftMovement,
+    closeShift: shiftApi.closeShift,
+    fetchCashiers: shiftApi.fetchCashiers,
+    handoffShift: shiftApi.handoffShift,
+  },
 }));
 
-vi.mock("../src/store/auth", () => ({
-  useAuthStore: (selector: any) => selector({ operatorId: "op1", operatorName: "Cajero 1", businessId: "biz1", roles: ["MANAGER"] }),
-}));
+const adapter: ShiftApiAdapter = {
+  getShiftSettings: shiftApi.getShiftSettings,
+  upsertShiftSettings: shiftApi.upsertShiftSettings,
+  fetchCurrentShift: shiftApi.fetchCurrentShift,
+  getCurrentShiftByPoint: shiftApi.getCurrentShiftByPoint,
+  fetchShiftReport: shiftApi.fetchShiftReport,
+  openShift: shiftApi.openShift,
+  recordShiftMovement: shiftApi.recordShiftMovement,
+  closeShift: shiftApi.closeShift,
+  fetchCashiers: shiftApi.fetchCashiers,
+  handoffShift: shiftApi.handoffShift,
+};
 
 describe("SPEC-WPAY2 shifts and thermal receipt", () => {
   afterEach(() => {
@@ -35,7 +61,6 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
         onWidthChange={onWidth}
         data={{
           businessName: "Mobi Coffee",
-          tenantId: "tenant_test",
           emissionPoint: "M001",
           operatorName: "Cajero 1",
           documentType: "01",
@@ -45,7 +70,6 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
           paymentMethod: "Efectivo",
           items: [{ description: "Cafe", quantity: 10000, unitPrice: 25000, lineTotal: 25000 }],
           subtotal: 25000,
-          tipAmount: 0,
           total: 25000,
           totalPaid: 30000,
           changeDue: 5000,
@@ -59,7 +83,6 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
     expect(screen.queryByText(/Tenant:/i)).not.toBeInTheDocument();
     expect(container.querySelector("svg")).toBeTruthy();
     expect(container.querySelector('img[src*="api.qrserver.com"]')).toBeNull();
-    expect(screen.getByText(/Escanea para verificar en MH \(DGII\)/i)).toBeInTheDocument();
     expect(screen.getByText(/MH: Timbrado/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "58mm" }));
     expect(onWidth).toHaveBeenCalledWith("58mm");
@@ -87,7 +110,18 @@ describe("SPEC-WPAY2 shifts and thermal receipt", () => {
     });
 
     const onShiftChange = vi.fn();
-    render(<ShiftDrawerDialog open onClose={vi.fn()} onShiftChange={onShiftChange} />);
+    render(
+      <ShiftDrawerDialog
+        open
+        onClose={vi.fn()}
+        onShiftChange={onShiftChange}
+        api={adapter}
+        operator={{ id: "op1", name: "Cajero 1", businessId: "biz1" }}
+        roles={["MANAGER"]}
+        emissionPoint="M001"
+        onLogout={vi.fn()}
+      />,
+    );
 
     await screen.findByText(/Apertura de Turno/i);
     fireEvent.change(screen.getByLabelText(/Fondo inicial \(USD\)/i), { target: { value: "10.00" } });

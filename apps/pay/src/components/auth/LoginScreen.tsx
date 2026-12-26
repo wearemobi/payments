@@ -1,4 +1,4 @@
-import { LoginScreen } from "@payments/common";
+import { LoginScreen } from "@wearemobi/satellite";
 import { fetchCashiers, loginWithPin, resolveTenantId } from "../../lib/api";
 import { useAuthStore } from "../../store/auth";
 

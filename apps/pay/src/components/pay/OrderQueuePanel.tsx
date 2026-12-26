@@ -1,7 +1,8 @@
 import { Search } from "lucide-react";
-import { Badge, Button, Card, Input, cn, formatFullDateTime, formatRelativeTime } from "@payments/common";
+import { formatScaledMoney } from "@wearemobi/money";
+import { Badge, Button, Card, Input, cn } from "@wearemobi/ui";
+import { formatFullDateTime, formatRelativeTime } from "@wearemobi/satellite";
 import { classifyOrderOrigin, type Business, type Order, type UnpaidOrderOrigin } from "../../lib/api";
-import { formatScaledMoney } from "../../lib/quantity";
 
 interface Props {
   orders: Order[];

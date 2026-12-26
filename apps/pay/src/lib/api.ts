@@ -1,20 +1,106 @@
-import {
-  createApiClient,
-  fetchCashiers as commonFetchCashiers,
-  loginWithPin as commonLoginWithPin,
-  parseApiError,
-  resolveTenantId as commonResolveTenantId,
-  type Cashier,
-  type PinLoginResponse,
-  type paths,
-} from "@payments/common";
+import { createMobiApiClient, parseApiError, type paths } from "@wearemobi/api";
+import type { Cashier, PinLoginResponse } from "@wearemobi/satellite";
+import type {
+  CashShift,
+  CashShiftMovement,
+  CashShiftReport,
+  CashShiftSettings,
+  CloseShiftInput,
+  HandoffShiftInput,
+  HandoffShiftResult,
+  OpenShiftInput,
+  RecordShiftMovementInput,
+  ShiftApiAdapter,
+  ShiftMode,
+} from "@wearemobi/pay/shift";
 import { useAuthStore } from "../store/auth";
-import { getEmissionPoint as getStoredEmissionPoint } from "./emissionPoint";
+import {
+  getEmissionPoint as getStoredEmissionPoint,
+  setEmissionPoint as setStoredEmissionPoint,
+} from "./emissionPoint";
 
 export const TENANT_STORAGE_KEY = "ware-pay.tenant";
+const DEFAULT_TENANT_ID = "tenant_demo_sv";
+const LOGIN_PIN_PATH = "/v1/auth/login-pin";
 
-export function resolveTenantId(): string {
-  return commonResolveTenantId(TENANT_STORAGE_KEY);
+/** True when the request targets the PIN login endpoint itself. */
+function isPinLoginRequest(url: string): boolean {
+  try {
+    return new URL(url).pathname === LOGIN_PIN_PATH;
+  } catch {
+    return url.split("?")[0].endsWith(LOGIN_PIN_PATH);
+  }
+}
+
+export function resolveTenantId(storageKey = TENANT_STORAGE_KEY): string {
+  if (typeof window === "undefined") {
+    return DEFAULT_TENANT_ID;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const fromQuery = params.get("t") ?? params.get("tenant");
+  if (fromQuery && fromQuery.trim() !== "") {
+    const clean = fromQuery.trim();
+    try {
+      window.localStorage.setItem(storageKey, clean);
+    } catch {
+      // restricted storage: keep the in-memory tenant for this request
+    }
+    return clean;
+  }
+  try {
+    const fromStorage = window.localStorage.getItem(storageKey);
+    if (fromStorage && fromStorage.trim() !== "") {
+      return fromStorage.trim();
+    }
+  } catch {
+    // restricted storage: fall back to default tenant
+  }
+  return DEFAULT_TENANT_ID;
+}
+
+export function createApiClient(options: {
+  resolveTenantId: () => string;
+  getToken: () => string | null;
+  onUnauthorized?: () => void;
+  baseUrl?: string;
+}) {
+  const envBaseUrl = (
+    import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }
+  ).env?.VITE_API_BASE_URL;
+
+  const baseUrl = options.baseUrl ?? envBaseUrl ?? "https://api.mobiware.app";
+
+  const client = createMobiApiClient({
+    baseUrl,
+    getToken: options.getToken,
+    getTenantId: options.resolveTenantId,
+  });
+
+  let lastRejectedToken: string | null = null;
+
+  client.use({
+    onResponse({ request, response }) {
+      if (response.status !== 401) {
+        return response;
+      }
+      // A rejected PIN must surface as "PIN incorrecto", not as a session
+      // expiry: the login screen intentionally holds no token.
+      if (isPinLoginRequest(request.url)) {
+        return response;
+      }
+      const token = options.getToken();
+      if (!token || token === lastRejectedToken) {
+        return response;
+      }
+      // Several requests may be in flight when the session dies; notify once
+      // per token so polling cannot trigger repeated logout cascades.
+      lastRejectedToken = token;
+      options.onUnauthorized?.();
+      return response;
+    },
+  });
+
+  return client;
 }
 
 export const API_BASE_URL =
@@ -29,6 +115,16 @@ export const api = createApiClient({
 });
 
 export type { Cashier, PinLoginResponse };
+export type {
+  CashShift,
+  CashShiftMovement,
+  CashShiftReport,
+  CashShiftSettings,
+  HandoffShiftInput,
+  HandoffShiftResult,
+  ShiftMode,
+  ShiftMovementSummary,
+} from "@wearemobi/pay/shift";
 
 export type Customer = NonNullable<
   paths["/v1/customers"]["get"]["responses"]["200"]["content"]["application/json"]["items"]
@@ -92,11 +188,28 @@ export function matchesOrigin(order: Order, origin: UnpaidOrderOrigin): boolean 
 }
 
 export async function fetchCashiers(): Promise<Cashier[]> {
-  return commonFetchCashiers(api, resolveTenantId());
+  const { data, error } = await api.GET("/v1/auth/cashiers", {
+    params: { header: { "X-Tenant-Id": resolveTenantId() } },
+  });
+  if (error || !data) {
+    throw new Error("No fue posible cargar los operadores de este tenant.");
+  }
+  return data.cashiers ?? [];
 }
 
 export async function loginWithPin(username: string, pin: string): Promise<PinLoginResponse> {
-  return commonLoginWithPin(api, resolveTenantId(), username, pin);
+  const { data, error, response } = await api.POST("/v1/auth/login-pin", {
+    params: { header: { "X-Tenant-Id": resolveTenantId() } },
+    body: { username, pin },
+  });
+  if (error || !data) {
+    const detail =
+      response.status === 401
+        ? "PIN incorrecto para este operador."
+        : "No fue posible iniciar sesión.";
+    throw new Error(detail);
+  }
+  return data;
 }
 
 export async function fetchCustomers(search: string): Promise<Customer[]> {
@@ -193,94 +306,6 @@ export async function fetchBusinesses(): Promise<Business[]> {
 }
 
 // --- SPEC-WPAY2: cash shifts (SPEC-W135 backend) ---
-export type ShiftMode = "PARALLEL" | "SEQUENTIAL";
-
-export interface CashShiftMovement {
-  id: string;
-  shift_id: string;
-  movement_type: "CASH_IN" | "CASH_OUT";
-  amount: number; // 10^-4 scale
-  reason: string;
-  reference?: string;
-  operator_id?: string;
-  created_at?: string;
-}
-
-export interface CashShift {
-  id: string;
-  tenant_id?: string;
-  business_id?: string;
-  emission_point: string;
-  operator_id: string;
-  operator_name?: string;
-  status: "OPEN" | "CLOSED";
-  opening_cash: number;
-  cash_sales?: number;
-  card_sales?: number;
-  transfer_sales?: number;
-  other_sales?: number;
-  total_sales?: number;
-  cash_in?: number;
-  cash_out?: number;
-  expected_cash?: number;
-  counted_cash?: number | null;
-  difference_cash?: number | null;
-  difference_reason?: string;
-  z_folio?: number | null;
-  opened_at?: string;
-  closed_at?: string | null;
-  notes?: string;
-  handover_from_shift_id?: string | null;
-  handover_by_user_id?: string | null;
-}
-
-export interface ShiftMovementSummary {
-  movement_type: string;
-  count: number;
-  amount: number; // 10^-4
-}
-
-export interface CashShiftReport {
-  shift: CashShift;
-  movements?: CashShiftMovement[];
-  movement_count?: number;
-  generated_at?: string;
-  breakdown?: ShiftMovementSummary[];
-  sale_count?: number;
-  totals?: {
-    cash_sales?: number;
-    card_sales?: number;
-    transfer_sales?: number;
-    other_sales?: number;
-    total_sales?: number;
-    cash_in?: number;
-    cash_out?: number;
-    expected_cash?: number;
-  };
-}
-
-export interface CashShiftSettings {
-  tenant_id?: string;
-  emission_point?: string;
-  mode: ShiftMode;
-  updated_by?: string;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface HandoffShiftInput {
-  counted_cash: number;
-  difference_reason?: string;
-  incoming_operator_id: string;
-  notes?: string;
-}
-
-export interface HandoffShiftResult {
-  outgoing_shift: CashShift;
-  incoming_shift: CashShift;
-  report: CashShiftReport;
-}
-
 function normalizeShiftMode(value: unknown): ShiftMode {
   return value === "SEQUENTIAL" ? "SEQUENTIAL" : "PARALLEL";
 }
@@ -383,26 +408,13 @@ export async function fetchCurrentShift(
   }
 }
 
-export async function openShift(input: {
-  business_id?: string;
-  emission_point?: string;
-  operator_id: string;
-  operator_name: string;
-  opening_cash: number;
-  notes?: string;
-}): Promise<CashShift> {
+export async function openShift(input: OpenShiftInput): Promise<CashShift> {
   return shiftFetch<CashShift>("/v1/shifts/open", { method: "POST", body: JSON.stringify(input) }, "No se pudo abrir el turno.");
 }
 
 export async function recordShiftMovement(
   shiftId: string,
-  input: {
-    movement_type: "CASH_IN" | "CASH_OUT";
-    amount: number;
-    reason: string;
-    reference?: string;
-    operator_id?: string;
-  },
+  input: RecordShiftMovementInput,
 ): Promise<{ shift: CashShift; movement: CashShiftMovement }> {
   return shiftFetch<{ shift: CashShift; movement: CashShiftMovement }>(
     `/v1/shifts/${shiftId}/movements`,
@@ -417,7 +429,7 @@ export async function fetchShiftReport(shiftId: string): Promise<CashShiftReport
 
 export async function closeShift(
   shiftId: string,
-  input: { counted_cash: number; difference_reason?: string; notes?: string },
+  input: CloseShiftInput,
 ): Promise<{ shift: CashShift; report: CashShiftReport }> {
   return shiftFetch<{ shift: CashShift; report: CashShiftReport }>(
     `/v1/shifts/${shiftId}/close`,
@@ -429,3 +441,29 @@ export async function closeShift(
 export function getCurrentEmissionPoint(businessId?: string): string {
   return getStoredEmissionPoint(businessId ?? "");
 }
+
+/** Thin adapter injected into the SDK shift dialogs (transport stays in this app). */
+export const shiftApiAdapter: ShiftApiAdapter = {
+  getShiftSettings,
+  upsertShiftSettings,
+  fetchCurrentShift,
+  getCurrentShiftByPoint,
+  fetchShiftReport,
+  openShift,
+  recordShiftMovement,
+  closeShift,
+  fetchCashiers: async () => {
+    const cashiers = await fetchCashiers();
+    return cashiers
+      .filter((cashier): cashier is Cashier & { id: string } => typeof cashier.id === "string" && cashier.id.trim() !== "")
+      .map((cashier) => ({
+        id: cashier.id,
+        username: cashier.username,
+        display_name: cashier.display_name,
+      }));
+  },
+  handoffShift,
+  getEmissionPoint: () => getCurrentEmissionPoint(useAuthStore.getState().businessId),
+  setEmissionPoint: (emissionPoint) =>
+    setStoredEmissionPoint(useAuthStore.getState().businessId, emissionPoint),
+};

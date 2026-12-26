@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CreditCard, Wallet } from "lucide-react";
-import { Button, SatelliteHeader, cn, type SatelliteTheme } from "@payments/common";
+import { formatScaledMoney } from "@wearemobi/money";
+import { Button, cn, type ThemeMode } from "@wearemobi/ui";
+import { SatelliteHeader, useDebouncedValue } from "@wearemobi/satellite";
+import { DeviceSettingsDialog, ShiftDrawerDialog } from "@wearemobi/pay/shift";
 import {
   fetchBusinesses,
   fetchCurrentShift,
@@ -8,16 +11,13 @@ import {
   fetchUnpaidOrders,
   getCurrentEmissionPoint,
   resolveTenantId,
+  shiftApiAdapter,
   type Business,
   type CashShift,
   type Order,
   type OrderItem,
   type UnpaidOrderOrigin,
 } from "../../lib/api";
-import DeviceSettingsDialog from "./DeviceSettingsDialog";
-import ShiftDrawerDialog from "./ShiftDrawerDialog";
-import { formatScaledMoney } from "../../lib/quantity";
-import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { storedBusinessId, useAuthStore } from "../../store/auth";
 import OrderQueuePanel from "./OrderQueuePanel";
 import OrderSettlementPanel from "./OrderSettlementPanel";
@@ -33,7 +33,7 @@ function readScale(): FontScale {
 }
 function scaleMultiplier(s: FontScale): number { return s === "sm" ? 0.92 : s === "lg" ? 1.1 : 1; }
 
-interface Props { theme?: SatelliteTheme; onToggleTheme?: () => void; }
+interface Props { theme?: ThemeMode; onToggleTheme?: () => void; }
 
 function readInitialOrderId(): string | null {
   try {
@@ -56,7 +56,10 @@ function clearOrderUrlParam(): void {
 }
 
 export default function PayScreen({ theme, onToggleTheme }: Props) {
-  const operatorName = useAuthStore((s) => s.operatorName) || "Cajero";
+  const storedOperatorName = useAuthStore((s) => s.operatorName);
+  const operatorName = storedOperatorName || "Cajero";
+  const operatorId = useAuthStore((s) => s.operatorId);
+  const roles = useAuthStore((s) => s.roles);
   const logout = useAuthStore((s) => s.logout);
   const activeBusinessId = useAuthStore((s) => s.businessId);
   const setBusinessId = useAuthStore((s) => s.setBusinessId);
@@ -272,16 +275,23 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
 
       <DeviceSettingsDialog
         open={settingsOpen}
-        businessId={activeBusinessId}
+        api={shiftApiAdapter}
+        roles={roles}
+        emissionPoint={emissionPoint}
+        currentShift={currentShift}
         onClose={() => setSettingsOpen(false)}
         onSaved={() => setEmissionVersion((v) => v + 1)}
-        shiftOpen={!!currentShift}
       />
 
       <ShiftDrawerDialog
         open={shiftOpen}
         onClose={() => setShiftOpen(false)}
+        api={shiftApiAdapter}
+        operator={{ id: operatorId, name: storedOperatorName || operatorId, businessId: activeBusinessId }}
+        roles={roles}
+        emissionPoint={emissionPoint}
         onShiftChange={handleShiftChange}
+        onLogout={logout}
       />
     </div>
   );
