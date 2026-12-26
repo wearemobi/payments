@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ShiftDrawerDialog from "./ShiftDrawerDialog";
+import { ShiftDrawerDialog, type ShiftApiAdapter } from "@wearemobi/pay/shift";
 
 const shiftApi = vi.hoisted(() => ({
   fetchCurrentShift: vi.fn(),
@@ -14,6 +14,7 @@ const shiftApi = vi.hoisted(() => ({
   getCurrentShiftByPoint: vi.fn(),
   handoffShift: vi.fn(),
   fetchCashiers: vi.fn(),
+  upsertShiftSettings: vi.fn(),
 }));
 
 const authState = vi.hoisted(() => ({
@@ -27,11 +28,32 @@ const authState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../lib/api", () => ({ ...shiftApi }));
+const shiftAdapter: ShiftApiAdapter = {
+  getShiftSettings: shiftApi.getShiftSettings,
+  upsertShiftSettings: shiftApi.upsertShiftSettings,
+  fetchCurrentShift: shiftApi.fetchCurrentShift,
+  getCurrentShiftByPoint: shiftApi.getCurrentShiftByPoint,
+  fetchShiftReport: shiftApi.fetchShiftReport,
+  openShift: shiftApi.openShift,
+  recordShiftMovement: shiftApi.recordShiftMovement,
+  closeShift: shiftApi.closeShift,
+  fetchCashiers: shiftApi.fetchCashiers,
+  handoffShift: shiftApi.handoffShift,
+};
 
-vi.mock("../../store/auth", () => ({
-  useAuthStore: (selector: (state: typeof authState.state) => unknown) => selector(authState.state),
-}));
+function renderShiftDialog(onClose = vi.fn()) {
+  return render(
+    <ShiftDrawerDialog
+      open
+      onClose={onClose}
+      api={shiftAdapter}
+      operator={{ id: "op1", name: "Cajero 1", businessId: "biz1" }}
+      roles={authState.state.roles}
+      emissionPoint="M001"
+      onLogout={authState.state.logout}
+    />,
+  );
+}
 
 const baseOpenShift = {
   id: "shift-1",
@@ -93,7 +115,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(enrichedShift);
     shiftApi.fetchShiftReport.mockResolvedValue(enrichedReport);
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
 
     expect(await screen.findByText("Desglose por tipo")).toBeInTheDocument();
     expect(screen.getByText(/Punto de emisión:/i)).toBeInTheDocument();
@@ -135,7 +157,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
       ],
     });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
 
     expect(await screen.findByText("Ventas: 3")).toBeInTheDocument();
     const table = screen.getByRole("table");
@@ -152,7 +174,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
     shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     expect(screen.getByRole("button", { name: /Cierre Definitivo Z/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
@@ -170,7 +192,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
     shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     expect(screen.getByRole("button", { name: /Cierre Definitivo Z/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
@@ -186,7 +208,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
     shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
 
     await screen.findByText("Desglose por tipo");
     expect(screen.queryByRole("button", { name: /Cierre Definitivo Z/i })).not.toBeInTheDocument();
@@ -201,7 +223,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(enrichedShift);
     shiftApi.fetchShiftReport.mockResolvedValue(enrichedReport);
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     fireEvent.click(screen.getByRole("button", { name: /Ticket térmico X/i }));
 
@@ -243,7 +265,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
       },
     });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     fireEvent.click(screen.getByRole("button", { name: /Cierre Definitivo Z/i }));
     await screen.findByText("Cierre Definitivo Z");
@@ -285,7 +307,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
       movement: { id: "m-out", movement_type: "CASH_OUT", amount: 10000, reason: "Compra hielo" },
     });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     fireEvent.click(screen.getByRole("button", { name: /Caja chica y Movimientos/i }));
     await screen.findByText("Movimiento de caja chica");
@@ -338,7 +360,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
       },
     });
 
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     expect(await screen.findByText("Ventas: 1")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
@@ -388,7 +410,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY10)", () => {
   it("muestra modalidad PARALLEL y no expone handoff", async () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
     shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
-    render(<ShiftDrawerDialog open onClose={vi.fn()} />);
+    renderShiftDialog();
     const badge = await screen.findByTestId("shift-mode-badge");
     await waitFor(() => expect(badge).toHaveTextContent("Paralelo"));
     expect(screen.getByText("Varios operadores pueden vender en paralelo; cada turno es independiente.")).toBeInTheDocument();
@@ -406,7 +428,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY10)", () => {
       report: { shift: { ...baseOpenShift, status: "CLOSED", counted_cash: 160000, difference_cash: 0, z_folio: 7 }, movements: [] },
     });
     const onClose = vi.fn();
-    render(<ShiftDrawerDialog open onClose={onClose} />);
+    renderShiftDialog(onClose);
     await screen.findByText("Desglose por tipo");
     fireEvent.click(screen.getByRole("button", { name: /Corte X y Cambio de turno/i }));
     expect(await screen.findByRole("button", { name: "Cambiar turno" })).toBeInTheDocument();

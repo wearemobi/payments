@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { CreditCard } from "lucide-react";
-import { Badge, Card, formatFullDateTime, formatRelativeTime } from "@payments/common";
+import { formatScaledMoney } from "@wearemobi/money";
+import { Badge, Card } from "@wearemobi/ui";
+import { formatFullDateTime, formatRelativeTime, fromScaled } from "@wearemobi/satellite";
 import {
   computePaymentTotals,
   parseAmountToScaled,
@@ -20,7 +22,6 @@ import {
   type OrderCheckoutRequest,
   type OrderItem,
 } from "../../lib/api";
-import { formatScaledMoney, fromScaled } from "../../lib/quantity";
 import { useAuthStore } from "../../store/auth";
 
 interface Props {
@@ -34,11 +35,18 @@ interface Props {
   onSendEmail?: () => void | Promise<void>;
 }
 
-const METHOD_MAP: Record<SdkPaymentMethod, "CASH" | "CREDIT_CARD" | "TRANSFER"> = {
-  CASH: "CASH",
-  CARD: "CREDIT_CARD",
-  TRANSFER: "TRANSFER",
-};
+function mapPaymentMethod(method: SdkPaymentMethod): "CASH" | "CREDIT_CARD" | "TRANSFER" {
+  switch (method) {
+    case "CASH":
+      return "CASH";
+    case "CARD":
+      return "CREDIT_CARD";
+    case "TRANSFER":
+      return "TRANSFER";
+    case "CHECK":
+      throw new Error("El método de pago Cheque no está disponible para este cobro.");
+  }
+}
 
 function toCustomerOption(customer: Customer): CustomerOption {
   const id =
@@ -107,9 +115,11 @@ export default function OrderSettlementPanel({
       document_type: submission.documentType,
       emission_point: getCurrentEmissionPoint(activeBusinessId),
       payments: submission.payments.map((line) => ({
-        payment_method: METHOD_MAP[line.method],
+        payment_method: mapPaymentMethod(line.method),
         amount: fromScaled(line.amountScaled),
       })),
+      pricing_mode: "NET",
+      payment_condition: "CASH",
       tip_amount: fromScaled(submission.tipScaled).toFixed(4),
     };
 

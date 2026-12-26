@@ -1,4 +1,4 @@
-import { createAuthStore, type OperatorSession } from "@payments/common";
+import { createAuthStore, type OperatorSession } from "@wearemobi/satellite";
 
 export type { OperatorSession };
 

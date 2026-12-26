@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import ShiftHandoffDialog from "./ShiftHandoffDialog";
+import { ShiftHandoffDialog, type ShiftApiAdapter } from "@wearemobi/pay/shift";
 import type { CashShift, HandoffShiftResult } from "../../lib/api";
 
 const apiMock = vi.hoisted(() => ({
@@ -8,10 +8,18 @@ const apiMock = vi.hoisted(() => ({
   handoffShift: vi.fn(),
 }));
 
-vi.mock("../../lib/api", () => ({
+const shiftAdapter: ShiftApiAdapter = {
+  getShiftSettings: vi.fn(async () => ({ mode: "PARALLEL" as const })),
+  upsertShiftSettings: vi.fn(async () => ({ mode: "PARALLEL" as const })),
+  fetchCurrentShift: vi.fn(async () => null),
+  getCurrentShiftByPoint: vi.fn(async () => null),
+  fetchShiftReport: vi.fn(),
+  openShift: vi.fn(),
+  recordShiftMovement: vi.fn(),
+  closeShift: vi.fn(),
   fetchCashiers: apiMock.fetchCashiers,
   handoffShift: apiMock.handoffShift,
-}));
+};
 
 const activeShift: CashShift = {
   id: "shift-1",
@@ -44,7 +52,17 @@ describe("ShiftHandoffDialog (SPEC-WPAY10)", () => {
   afterEach(() => cleanup());
 
   it("exige conteo, motivo condicional y operador entrante distinto (selector activo)", async () => {
-    render(<ShiftHandoffDialog open shift={activeShift} onClose={vi.fn()} onCompleted={vi.fn()} />);
+    render(
+      <ShiftHandoffDialog
+        open
+        shift={activeShift}
+        api={shiftAdapter}
+        operator={{ id: "op1", name: "Alice" }}
+        emissionPoint="M001"
+        onClose={vi.fn()}
+        onCompleted={vi.fn()}
+      />,
+    );
     const submit = screen.getByRole("button", { name: /Confirmar cambio de turno/i });
     expect(submit).toBeDisabled();
     await screen.findByRole("option", { name: "Bob (bob)" });
@@ -62,7 +80,17 @@ describe("ShiftHandoffDialog (SPEC-WPAY10)", () => {
   it("envía handoff con montos 10^-4 y permite cierre sin motivo cuando cuadra", async () => {
     apiMock.handoffShift.mockResolvedValue(handoffResult);
     const onCompleted = vi.fn();
-    render(<ShiftHandoffDialog open shift={activeShift} onClose={vi.fn()} onCompleted={onCompleted} />);
+    render(
+      <ShiftHandoffDialog
+        open
+        shift={activeShift}
+        api={shiftAdapter}
+        operator={{ id: "op1", name: "Alice" }}
+        emissionPoint="M001"
+        onClose={vi.fn()}
+        onCompleted={onCompleted}
+      />,
+    );
     await screen.findByRole("option", { name: "Bob (bob)" });
     fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "16.00" } });
     fireEvent.change(screen.getByLabelText(/Operador entrante/i), { target: { value: "op2" } });
@@ -79,7 +107,17 @@ describe("ShiftHandoffDialog (SPEC-WPAY10)", () => {
 
   it("mapea errores 403/409/422 a mensajes accionables", async () => {
     apiMock.handoffShift.mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403, type: "https://wearemobi.com/errors/forbidden" }));
-    render(<ShiftHandoffDialog open shift={activeShift} onClose={vi.fn()} onCompleted={vi.fn()} />);
+    render(
+      <ShiftHandoffDialog
+        open
+        shift={activeShift}
+        api={shiftAdapter}
+        operator={{ id: "op1", name: "Alice" }}
+        emissionPoint="M001"
+        onClose={vi.fn()}
+        onCompleted={vi.fn()}
+      />,
+    );
     await screen.findByRole("option", { name: "Bob (bob)" });
     fireEvent.change(screen.getByLabelText(/Efectivo contado \(USD\)/i), { target: { value: "16.00" } });
     fireEvent.change(screen.getByLabelText(/Operador entrante/i), { target: { value: "op2" } });

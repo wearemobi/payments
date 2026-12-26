@@ -1,26 +1,9 @@
 @import "tailwindcss";
-@import "../../../packages/common/src/ui/tokens.css";
-@source "../../../packages/common/src";
+@import "@wearemobi/ui/tokens.css";
+@source "../node_modules/@wearemobi/ui/dist";
+@source "../node_modules/@wearemobi/satellite/dist";
 @source "../node_modules/@wearemobi/pay/dist";
-
-:root,
-:root.dark,
-.dark {
-  /* SPEC-WPAY1: payments accent */
-}
 
 body {
   margin: 0;
-}
-
-@keyframes pin-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-8px); }
-  40% { transform: translateX(8px); }
-  60% { transform: translateX(-6px); }
-  80% { transform: translateX(6px); }
-}
-
-.pin-shake {
-  animation: pin-shake 0.35s ease-in-out;
 }

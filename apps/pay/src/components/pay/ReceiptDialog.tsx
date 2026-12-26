@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, X } from "lucide-react";
-import { Button } from "@payments/common";
-import { formatScaledMoney } from "../../lib/quantity";
-import ThermalReceiptPrint, { type ThermalPaperWidth, type ThermalReceiptData, formatMhStatus } from "./ThermalReceiptPrint";
+import { formatScaledMoney } from "@wearemobi/money";
+import { Button } from "@wearemobi/ui";
+import {
+  ThermalReceiptPrint,
+  formatMhStatus,
+  formatReceiptIssuedAt,
+  type ThermalPaperWidth,
+  type ThermalReceiptData,
+} from "@wearemobi/pay/print";
 
 export interface ReceiptData {
   orderId?: string;
@@ -41,21 +47,6 @@ interface Props {
   onClose: () => void;
 }
 
-function formatIssuedAt(value?: string): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("es-SV", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-}
-
 export default function ReceiptDialog({ receipt, onClose }: Props) {
   const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>("80mm");
   useEffect(() => { setPaperWidth("80mm"); }, [receipt?.orderId, receipt?.generationCode]);
@@ -64,7 +55,6 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
 
   const thermalData: ThermalReceiptData = {
     businessName: receipt.businessName,
-    tenantId: receipt.tenantId,
     emissionPoint: receipt.emissionPoint,
     operatorName: receipt.operatorName,
     issuerName: receipt.issuerName,
@@ -84,7 +74,6 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
     items: receipt.items ?? [],
     subtotal: receipt.subtotal ?? receipt.requiredAmount - (receipt.taxAmount ?? 0) - receipt.tipAmount,
     taxAmount: receipt.taxAmount,
-    tipAmount: receipt.tipAmount,
     total: receipt.requiredAmount,
     totalPaid: receipt.totalPaid,
     changeDue: receipt.changeDue,
@@ -135,7 +124,7 @@ export default function ReceiptDialog({ receipt, onClose }: Props) {
               {receipt.selloRecibido && <><span className="text-muted-foreground">Sello recepción</span><span className="text-right font-mono break-all">{receipt.selloRecibido}</span></>}
               {mhStatus && <><span className="text-muted-foreground">Estado MH</span><span className="text-right">{mhStatus}</span></>}
               <span className="text-muted-foreground">Emitido</span>
-              <span className="text-right">{formatIssuedAt(receipt.issuedAt)}</span>
+              <span className="text-right">{formatReceiptIssuedAt(receipt.issuedAt) ?? "—"}</span>
             </div>
 
             <ThermalReceiptPrint data={thermalData} width={paperWidth} onWidthChange={setPaperWidth} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundToCents } from "./quantity";
+import { roundToCents } from "@wearemobi/satellite";
 
 describe("roundToCents (SPEC-WPAY9 / SPEC-W259)", () => {
   it("rounds half-up symmetrically at 10^-4 scale", () => {

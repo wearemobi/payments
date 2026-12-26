@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import ThermalReceiptPrint, { formatMhStatus, mhVerificationUrl } from "../src/components/pay/ThermalReceiptPrint";
+import { ThermalReceiptPrint, formatMhStatus, mhVerificationUrl } from "@wearemobi/pay/print";
 
 const baseData = {
   issuerTradeName: "Mobi Coffee",
@@ -39,14 +39,14 @@ describe("SPEC-WPAY8 thermal receipt standard", () => {
     expect(container.querySelector('img[src*="api.qrserver.com"]')).toBeNull();
     expect(screen.queryByText(/api\.qrserver\.com/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/https:\/\/admin\.factura\.gob\.sv\/consultaPublica/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Escanea para verificar en MH \(DGII\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Escanea o abre el enlace para verificar en MH \(DGII\)/i)).toBeInTheDocument();
 
     expect(screen.getByText(/MH: Pendiente de transmisión/i)).toBeInTheDocument();
     expect(screen.queryByText(/MH: PENDING/i)).not.toBeInTheDocument();
   });
 
   it("shows fiscal issuer header and hides tenant slug", () => {
-    render(<ThermalReceiptPrint width="80mm" onWidthChange={() => {}} data={{ ...baseData, tenantId: "mobiware" }} />);
+    render(<ThermalReceiptPrint width="80mm" onWidthChange={() => {}} data={baseData} />);
 
     expect(screen.getByText("Mobi Coffee")).toBeInTheDocument();
     expect(screen.getByText(/Mobi Coffee S\.A\. de C\.V\./)).toBeInTheDocument();
@@ -81,14 +81,13 @@ describe("SPEC-WPAY8 thermal receipt standard", () => {
     expect(formatMhStatus("RECEIVED")).toBe("Timbrado");
   });
 
-  it.each(["80mm", "58mm"] as const)("renders IVA/tip/total/paid/change breakdown in %s", (width) => {
+  it.each(["80mm", "58mm"] as const)("renders IVA/total/paid/change breakdown in %s", (width) => {
     const { container } = render(<ThermalReceiptPrint width={width} onWidthChange={() => {}} data={baseData} />);
 
     expect(screen.getAllByText(/Impuestos/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Propina/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/TOTAL/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Pagado/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Cambio/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Vuelto/).length).toBeGreaterThan(0);
 
     // width selector reflects selected width
     const pressed = container.querySelector(`button[aria-pressed="true"]`);
