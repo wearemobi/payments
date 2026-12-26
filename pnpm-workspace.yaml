@@ -10,4 +10,4 @@ minimumReleaseAgeExclude:
   - "@wearemobi/money@0.1.0"
   - "@wearemobi/pay@0.2.1"
   - "@wearemobi/satellite@0.1.0"
-  - "@wearemobi/ui@0.1.0"
+  - "@wearemobi/ui@0.1.0 || 0.1.1"
