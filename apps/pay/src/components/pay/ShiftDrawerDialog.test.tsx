@@ -118,10 +118,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     renderShiftDialog();
 
     expect(await screen.findByText("Desglose por tipo")).toBeInTheDocument();
-    expect(screen.getByText(/Punto de emisión:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Operador:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Apertura:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Generado:/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Detalles del turno/i })).toBeInTheDocument();
     for (const label of [
       "Fondo inicial",
       "Ventas efectivo",
@@ -134,7 +131,8 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(screen.getByText("Ventas: 4")).toBeInTheDocument();
+    expect(screen.getByText(/Ventas: 4/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Desglose por tipo/i }));
     const table = screen.getByRole("table");
     expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("2");
     expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("$32.40");
@@ -159,13 +157,15 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
 
     renderShiftDialog();
 
-    expect(await screen.findByText("Ventas: 3")).toBeInTheDocument();
+    expect(await screen.findByText(/Ventas: 3/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Desglose por tipo/i }));
     const table = screen.getByRole("table");
     expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("2");
     expect(within(table).getByText("Venta efectivo").closest("tr")).toHaveTextContent("$2.00");
     expect(within(table).getByText("Venta tarjeta").closest("tr")).toHaveTextContent("1");
     expect(within(table).getByText("Venta tarjeta").closest("tr")).toHaveTextContent("$0.50");
     expect(within(table).getByText("Entrada").closest("tr")).toHaveTextContent("$0.20");
+    fireEvent.click(screen.getByRole("button", { name: /Volver/i }));
     fireEvent.click(screen.getByRole("button", { name: /Caja chica y Movimientos/i }));
     expect(await screen.findByText("Movimientos (4)")).toBeInTheDocument();
   });
@@ -177,7 +177,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     expect(screen.getByRole("button", { name: /Cierre Definitivo Z/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Conteo de caja/i }));
     await screen.findByText("Conteo de control X");
 
     expect(screen.getByText("Control local: no cierra el turno ni se guarda.")).toBeInTheDocument();
@@ -185,7 +185,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     expect(screen.getByText(/Diferencia local:/i)).toBeInTheDocument();
     expect(screen.getByText("-$1.00")).toBeInTheDocument();
     expect(shiftApi.closeShift).not.toHaveBeenCalled();
-    expect(screen.getByText("OPEN")).toBeInTheDocument();
+    expect(screen.getByText("Abierto")).toBeInTheDocument();
   });
 
   it("distinguishes supervisor Z route from signed X handover route for managers", async () => {
@@ -195,7 +195,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     renderShiftDialog();
     await screen.findByText("Desglose por tipo");
     expect(screen.getByRole("button", { name: /Cierre Definitivo Z/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Conteo de caja/i }));
 
     expect(await screen.findByText(/Ruta con supervisor/i)).toBeInTheDocument();
     expect(screen.getByText(/Ruta sin supervisor/i)).toBeInTheDocument();
@@ -212,8 +212,8 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
 
     await screen.findByText("Desglose por tipo");
     expect(screen.queryByRole("button", { name: /Cierre Definitivo Z/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ticket térmico X/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
+    expect(screen.getByRole("button", { name: /Reporte X/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Conteo de caja/i }));
     expect(await screen.findByText(/Ruta con supervisor/i)).toBeInTheDocument();
     expect(screen.getByText(/Ruta sin supervisor/i)).toBeInTheDocument();
     expect(screen.getByText(/Corte X de entrega/i)).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
 
     renderShiftDialog();
     await screen.findByText("Desglose por tipo");
-    fireEvent.click(screen.getByRole("button", { name: /Ticket térmico X/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Reporte X/i }));
 
     expect(await screen.findByText("CORTE X (CONTROL)")).toBeInTheDocument();
     expect(screen.getByText("M.O.B.I. Payments")).toBeInTheDocument();
@@ -361,15 +361,15 @@ describe("ShiftDrawerDialog (SPEC-WPAY9)", () => {
     });
 
     renderShiftDialog();
-    expect(await screen.findByText("Ventas: 1")).toBeInTheDocument();
+    expect(await screen.findByText(/Ventas: 1/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Corte X y Entrega de turno/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Conteo de caja/i }));
     fireEvent.change(screen.getByLabelText(/Conteo de control \(USD\)/i), {
       target: { value: "16.00" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Volver/i }));
 
-    fireEvent.click(screen.getByRole("button", { name: /Ticket térmico X/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Reporte X/i }));
     const xHeading = await screen.findByText("CORTE X (CONTROL)");
     expect(xHeading.closest("article")?.textContent).toContain("$16.00");
     fireEvent.click(screen.getByRole("button", { name: /Volver/i }));
@@ -411,9 +411,11 @@ describe("ShiftDrawerDialog (SPEC-WPAY10)", () => {
     shiftApi.fetchCurrentShift.mockResolvedValue(baseOpenShift);
     shiftApi.fetchShiftReport.mockResolvedValue({ shift: baseOpenShift, movements: [], movement_count: 0 });
     renderShiftDialog();
+    fireEvent.click(await screen.findByRole("button", { name: /Detalles del turno/i }));
     const badge = await screen.findByTestId("shift-mode-badge");
     await waitFor(() => expect(badge).toHaveTextContent("Paralelo"));
     expect(screen.getByText("Varios operadores pueden vender en paralelo; cada turno es independiente.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Volver/i }));
     expect(screen.queryByRole("button", { name: "Cambiar turno" })).not.toBeInTheDocument();
   });
 
@@ -430,7 +432,7 @@ describe("ShiftDrawerDialog (SPEC-WPAY10)", () => {
     const onClose = vi.fn();
     renderShiftDialog(onClose);
     await screen.findByText("Desglose por tipo");
-    fireEvent.click(screen.getByRole("button", { name: /Corte X y Cambio de turno/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Conteo de caja/i }));
     expect(await screen.findByRole("button", { name: "Cambiar turno" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cambiar turno" }));
     const dlg = await screen.findByRole("dialog", { name: "Cambiar turno" });
