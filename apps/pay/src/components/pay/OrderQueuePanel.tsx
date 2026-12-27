@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { LayoutGrid, Search, Store, UtensilsCrossed } from "lucide-react";
 import { formatScaledMoney } from "@wearemobi/money";
 import { Badge, Button, Card, Input, cn } from "@wearemobi/ui";
 import { formatFullDateTime, formatRelativeTime } from "@wearemobi/satellite";
@@ -36,12 +36,12 @@ function channelLabel(order: Order): string {
   return classifyOrderOrigin(order) === "KITCHEN" ? "Cocina" : "Tienda";
 }
 
-function channelVariant(order: Order): "default" | "secondary" | "accent" | "outline" {
-  const type = String(order.order_type ?? "").trim().toUpperCase();
-  const channel = String(order.source_channel ?? "").trim().toUpperCase();
-  if (["WHATSAPP", "INSTAGRAM", "WEB"].includes(channel) || ["WHATSAPP", "INSTAGRAM", "ECOMMERCE"].includes(type)) return "secondary";
-  if (classifyOrderOrigin(order) === "KITCHEN") return "accent";
-  return "outline";
+function statusLabel(status?: string): string {
+  const normalized = (status ?? "").trim().toUpperCase();
+  if (normalized === "PENDING") return "Pendiente";
+  if (normalized === "PAID") return "Pagada";
+  if (normalized === "CANCELLED") return "Cancelada";
+  return status ?? "";
 }
 
 export default function OrderQueuePanel({
@@ -69,22 +69,33 @@ export default function OrderQueuePanel({
           </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {ORIGIN_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => onOriginChange(tab.value)}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                origin === tab.value
-                  ? "bg-accent-brand text-accent-brand-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex h-10 items-center gap-5 border-b border-border">
+          {ORIGIN_TABS.map((tab, index) => {
+            const active = origin === tab.value;
+            return (
+              <div key={tab.value} className="flex h-full shrink-0 items-center gap-5">
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onOriginChange(tab.value)}
+                  className={cn(
+                    "flex h-full shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition-colors",
+                    active
+                      ? "border-app-tint text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tab.value === "ALL" && (
+                    <LayoutGrid className="size-3.5" aria-hidden="true" />
+                  )}
+                  {tab.label}
+                </button>
+                {index === 0 && (
+                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -165,16 +176,28 @@ export default function OrderQueuePanel({
                         {formatScaledMoney(order.total_amount ?? 0)}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant={channelVariant(order)} className="text-[10px]">
-                        {channelLabel(order)}
-                      </Badge>
-                      {order.status && (
-                        <Badge variant="outline" className="text-[10px]">{order.status}</Badge>
-                      )}
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        {classifyOrderOrigin(order) === "KITCHEN" ? (
+                          <UtensilsCrossed className="size-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Store className="size-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="truncate font-medium text-foreground/75">
+                          {channelLabel(order)}
+                        </span>
+                        {order.status && (
+                          <>
+                            <span aria-hidden="true" className="text-muted-foreground/50">
+                              ·
+                            </span>
+                            <span>{statusLabel(order.status)}</span>
+                          </>
+                        )}
+                      </span>
                       {relativeTime && (
                         <span
-                          className="ml-auto text-[11px] text-muted-foreground"
+                          className="shrink-0"
                           title={fullDateTime || undefined}
                         >
                           {relativeTime}
