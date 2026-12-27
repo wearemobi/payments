@@ -10,8 +10,8 @@ export default function PayLoginScreen() {
   return (
     <LoginScreen
       icon={<CreditCard className="size-10" strokeWidth={1.75} aria-hidden="true" />}
-      title="Payments"
-      subtitle="Terminal de caja y pagos"
+      title="Pagos"
+      subtitle="Caja y cobros"
       operatorsAriaLabel="Cajeros autorizados"
       accentColor="retail"
       allowedRoles={[...PAY_ROLES]}
