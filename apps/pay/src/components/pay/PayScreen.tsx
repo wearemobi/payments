@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CreditCard, Wallet } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AlertCircle, CreditCard, RefreshCw, Settings, Wallet } from "lucide-react";
 import { formatScaledMoney } from "@wearemobi/money";
-import { Button, cn, type ThemeMode } from "@wearemobi/ui";
+import { Badge, cn, type ThemeMode } from "@wearemobi/ui";
 import { SatelliteHeader, useDebouncedValue } from "@wearemobi/satellite";
 import { DeviceSettingsDialog, ShiftDrawerDialog } from "@wearemobi/pay/shift";
 import {
@@ -21,6 +21,43 @@ import {
 import { storedBusinessId, useAuthStore } from "../../store/auth";
 import OrderQueuePanel from "./OrderQueuePanel";
 import OrderSettlementPanel from "./OrderSettlementPanel";
+
+function RibbonAction({
+  icon,
+  label,
+  active = false,
+  disabled = false,
+  ariaLabel,
+  title,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  ariaLabel: string;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      title={title}
+      className={cn(
+        "flex min-h-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-tint/40 disabled:pointer-events-none disabled:opacity-50 sm:h-10 sm:min-h-0 sm:flex-row sm:gap-1.5 sm:px-3 sm:py-0 sm:text-xs",
+        active
+          ? "border-transparent bg-app-tint text-app-tint-foreground hover:opacity-95"
+          : "border-border/70 bg-background text-foreground/85 hover:bg-muted/70 hover:text-foreground",
+      )}
+    >
+      <span className="flex items-center justify-center">{icon}</span>
+      <span className="leading-none whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
 
 type FontScale = "sm" | "base" | "lg";
 const SCALE_KEY = "ware-pay.fontScale";
@@ -173,7 +210,7 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
   return (
     <div className="flex h-full flex-col bg-background text-foreground">
       <SatelliteHeader
-        title="MobiWare Payments"
+        title="Pagos"
         tenantId={resolveTenantId()}
         icon={<CreditCard className="size-4" aria-hidden="true" />}
         businesses={
@@ -183,26 +220,59 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
         }
         activeBusinessId={activeBusinessId}
         onBusinessChange={setBusinessId}
-        terminalLabel={emissionPoint}
-        onTerminalClick={() => setSettingsOpen(true)}
-        terminalAriaLabel="Configurar caja"
-        metrics={[
-          { label: "En cola", value: orders.length },
-          { label: "Pendiente", value: formatScaledMoney(pendingTotal) },
-        ]}
         operatorName={operatorName}
-        actions={
-          <Button
-            variant={currentShift ? "outline" : "accent"}
-            size="xs"
-            onClick={() => setShiftOpen(true)}
-            className="h-7 gap-1.5"
-            aria-label={currentShift ? "Turno abierto" : "Abrir caja"}
-            title="Turno de caja"
-          >
-            <Wallet className="size-3.5" aria-hidden="true" />
-            <span>{currentShift ? "Turno Abierto" : "Abrir Caja"}</span>
-          </Button>
+        bottomSlot={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge
+                variant="secondary"
+                className="gap-1 border-transparent bg-muted/60 px-2.5 py-1 font-normal text-muted-foreground tabular-nums"
+              >
+                <span>En cola:</span>
+                <strong className="font-semibold text-foreground">{orders.length}</strong>
+              </Badge>
+              <Badge
+                variant="secondary"
+                className="gap-1 border-transparent bg-muted/60 px-2.5 py-1 font-normal text-muted-foreground tabular-nums"
+              >
+                <span>Pendiente:</span>
+                <strong className="font-semibold text-foreground">
+                  {formatScaledMoney(pendingTotal)}
+                </strong>
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:shrink-0 sm:items-center">
+              <RibbonAction
+                icon={<Wallet className="size-4" aria-hidden="true" />}
+                label={currentShift ? "Turno" : "Abrir caja"}
+                active={!currentShift}
+                ariaLabel={currentShift ? "Turno abierto" : "Abrir caja"}
+                title="Turno de caja"
+                onClick={() => setShiftOpen(true)}
+              />
+              <RibbonAction
+                icon={
+                  <RefreshCw
+                    className={cn("size-4", loading && "animate-spin")}
+                    aria-hidden="true"
+                  />
+                }
+                label="Actualizar"
+                disabled={loading}
+                ariaLabel="Actualizar cola de órdenes"
+                title="Actualizar cola de órdenes"
+                onClick={() => setRefreshToken((t) => t + 1)}
+              />
+              <RibbonAction
+                icon={<Settings className="size-4" aria-hidden="true" />}
+                label="Config"
+                ariaLabel="Configurar caja"
+                title={`Configurar caja (${emissionPoint})`}
+                onClick={() => setSettingsOpen(true)}
+              />
+            </div>
+          </div>
         }
         viewOptions={
           <div className="flex flex-col gap-1.5">
