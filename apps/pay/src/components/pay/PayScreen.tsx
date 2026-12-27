@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, CreditCard, RefreshCw, Settings, Wallet } from "lucide-react";
 import { formatScaledMoney } from "@wearemobi/money";
-import { Badge, cn, type ThemeMode } from "@wearemobi/ui";
+import { cn, type ThemeMode } from "@wearemobi/ui";
 import { SatelliteHeader, useDebouncedValue } from "@wearemobi/satellite";
 import { DeviceSettingsDialog, ShiftDrawerDialog } from "@wearemobi/pay/shift";
 import {
@@ -223,23 +223,24 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
         operatorName={operatorName}
         bottomSlot={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Badge
-                variant="secondary"
-                className="gap-1 border-transparent bg-muted/60 px-2.5 py-1 font-normal text-muted-foreground tabular-nums"
-              >
-                <span>En cola:</span>
-                <strong className="font-semibold text-foreground">{orders.length}</strong>
-              </Badge>
-              <Badge
-                variant="secondary"
-                className="gap-1 border-transparent bg-muted/60 px-2.5 py-1 font-normal text-muted-foreground tabular-nums"
-              >
-                <span>Pendiente:</span>
-                <strong className="font-semibold text-foreground">
+            <div className="flex items-center gap-4">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  En cola
+                </span>
+                <strong className="text-lg font-bold leading-none tabular-nums text-foreground">
+                  {orders.length}
+                </strong>
+              </div>
+              <span aria-hidden="true" className="h-7 w-px shrink-0 bg-border" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Pendiente
+                </span>
+                <strong className="text-lg font-bold leading-none tabular-nums text-app-tint">
                   {formatScaledMoney(pendingTotal)}
                 </strong>
-              </Badge>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 sm:flex sm:shrink-0 sm:items-center">

@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { LayoutGrid, Search } from "lucide-react";
 import { formatScaledMoney } from "@wearemobi/money";
 import { Badge, Button, Card, Input, cn } from "@wearemobi/ui";
 import { formatFullDateTime, formatRelativeTime } from "@wearemobi/satellite";
@@ -69,22 +69,33 @@ export default function OrderQueuePanel({
           </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {ORIGIN_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => onOriginChange(tab.value)}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                origin === tab.value
-                  ? "bg-accent-brand text-accent-brand-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex h-10 items-center gap-5 border-b border-border">
+          {ORIGIN_TABS.map((tab, index) => {
+            const active = origin === tab.value;
+            return (
+              <div key={tab.value} className="flex h-full shrink-0 items-center gap-5">
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onOriginChange(tab.value)}
+                  className={cn(
+                    "flex h-full shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition-colors",
+                    active
+                      ? "border-app-tint text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tab.value === "ALL" && (
+                    <LayoutGrid className="size-3.5" aria-hidden="true" />
+                  )}
+                  {tab.label}
+                </button>
+                {index === 0 && (
+                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">
