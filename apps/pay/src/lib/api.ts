@@ -141,11 +141,65 @@ type OrderDetailPayload =
 export type OrderDetailResponse = OrderDetailPayload;
 export type OrderItem = NonNullable<OrderDetailPayload["items"]>[number];
 
-export type OrderCheckoutRequest =
+type OpenApiOrderCheckoutRequest =
   paths["/v1/orders/{id}/checkout"]["post"]["requestBody"]["content"]["application/json"];
+
+export type OrderCheckoutRequest = Omit<OpenApiOrderCheckoutRequest, "document_type"> & {
+  document_type?: "01" | "03" | "NONE";
+};
 
 export type OrderCheckoutResponse =
   paths["/v1/orders/{id}/checkout"]["post"]["responses"]["200"]["content"]["application/json"];
+
+export interface TenantFiscalPolicy {
+  allowDeferredDte: boolean;
+  legalName?: string;
+  tradeName?: string;
+  nit?: string;
+  nrc?: string;
+  address?: string;
+}
+
+function fiscalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+function fiscalAddress(direccion: unknown): string | undefined {
+  if (!direccion || typeof direccion !== "object") return undefined;
+  const record = direccion as Record<string, unknown>;
+  const parts = [record.complemento, record.municipio, record.departamento]
+    .map(fiscalString)
+    .filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+/** Reads the tenant fiscal policy from GET /v1/organization (SPEC-WPAY15). Fail-closed. */
+export async function fetchTenantFiscalPolicy(): Promise<TenantFiscalPolicy> {
+  try {
+    const { data, error } = await api.GET("/v1/organization", {
+      params: { header: { "X-Tenant-Id": resolveTenantId() } },
+    });
+    if (error || !data) return { allowDeferredDte: false };
+
+    const record = data as unknown as Record<string, unknown>;
+    const rawMeta = record.fiscal_metadata;
+    const meta =
+      rawMeta && typeof rawMeta === "object"
+        ? (rawMeta as Record<string, unknown>)
+        : {};
+
+    return {
+      allowDeferredDte: meta.allow_deferred_dte === true,
+      legalName: fiscalString(record.legal_name),
+      tradeName: fiscalString(record.commercial_name),
+      nit: fiscalString(meta.nit) ?? fiscalString(record.tax_id),
+      nrc: fiscalString(meta.nrc),
+      address: fiscalAddress(meta.direccion),
+    };
+  } catch {
+    return { allowDeferredDte: false };
+  }
+}
 
 export interface Business {
   id?: string;

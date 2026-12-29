@@ -8,6 +8,7 @@ import {
   fetchBusinesses,
   fetchCurrentShift,
   fetchOrderDetail,
+  fetchTenantFiscalPolicy,
   fetchUnpaidOrders,
   getCurrentEmissionPoint,
   resolveTenantId,
@@ -16,6 +17,7 @@ import {
   type CashShift,
   type Order,
   type OrderItem,
+  type TenantFiscalPolicy,
   type UnpaidOrderOrigin,
 } from "../../lib/api";
 import { storedBusinessId, useAuthStore } from "../../store/auth";
@@ -119,11 +121,20 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [currentShift, setCurrentShift] = useState<CashShift | null>(null);
   const [emissionVersion, setEmissionVersion] = useState(0);
+  const [fiscalPolicy, setFiscalPolicy] = useState<TenantFiscalPolicy>({ allowDeferredDte: false });
 
   const debouncedSearch = useDebouncedValue(search, 250);
   const emissionPoint = useMemo(() => getCurrentEmissionPoint(activeBusinessId), [activeBusinessId, emissionVersion]);
 
   useEffect(() => { try { window.localStorage.setItem(SCALE_KEY, fontScale); } catch {} }, [fontScale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchTenantFiscalPolicy()
+      .then((policy) => { if (!cancelled) setFiscalPolicy(policy); })
+      .catch(() => { if (!cancelled) setFiscalPolicy({ allowDeferredDte: false }); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -339,6 +350,7 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
               items={detailItems}
               itemsLoading={itemsLoading}
               onSettled={handleSettled}
+              fiscalPolicy={fiscalPolicy}
             />
           </div>
         </div>
