@@ -222,6 +222,68 @@ describe("payments#24 — clasificación mutuamente excluyente de origen", () =>
   });
 });
 
+describe("payments#37 — layout landscape", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("OrderQueuePanel keeps queue cards visible with min-height and scrollable list", () => {
+    // Regression: payments#37
+    const { container } = render(
+      <OrderQueuePanel
+        orders={[
+          { id: "o1", display_id: "#ORD-1", customer_name: "Ana", total_amount: 125000, order_type: "DINE_IN", source_channel: "KITCHEN", status: "READY", created_at: new Date().toISOString() } as any,
+        ]}
+        selectedOrderId={null}
+        onSelect={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+        origin="ALL"
+        onOriginChange={vi.fn()}
+        businesses={[]}
+        activeBusinessId=""
+        onBusinessChange={vi.fn()}
+        loading={false}
+        error=""
+        onRetry={vi.fn()}
+      />,
+    );
+
+    const rootCard = container.firstElementChild as HTMLElement;
+    expect(rootCard.className).toContain("min-h-[18rem]");
+    expect(rootCard.className).toContain("overflow-hidden");
+    const header = rootCard.firstElementChild as HTMLElement;
+    expect(header.className).toContain("shrink-0");
+    const list = container.querySelector('ul[aria-label="Órdenes pendientes de cobro"]');
+    expect(list).toBeTruthy();
+    expect(list?.parentElement?.className).toContain("min-h-0");
+    expect(list?.parentElement?.className).toContain("flex-1");
+    expect(list?.parentElement?.className).toContain("overflow-y-auto");
+    expect(screen.getByText("#ORD-1")).toBeInTheDocument();
+  });
+
+  it("OrderSettlementPanel keeps selected order card visible with min-height header", () => {
+    // Regression: payments#37
+    const { container } = render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={vi.fn()}
+      />,
+    );
+
+    const selectedCard = Array.from(container.querySelectorAll("div")).find((el) =>
+      el.className.includes("min-h-[18rem]") && el.textContent?.includes("Liquidación")
+    ) as HTMLElement | undefined;
+    expect(selectedCard).toBeTruthy();
+    expect(selectedCard?.className).toContain("overflow-hidden");
+    const header = selectedCard?.firstElementChild as HTMLElement | undefined;
+    expect(header?.className).toContain("shrink-0");
+    expect(screen.getByText(/#ORD-1/)).toBeInTheDocument();
+  });
+});
+
 describe("SPEC-WPAY7 settlement adoption", () => {
   afterEach(() => {
     cleanup();
