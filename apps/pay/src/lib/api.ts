@@ -1,17 +1,23 @@
 import { createMobiApiClient, parseApiError, type paths } from "@wearemobi/api";
 import type { Cashier, PinLoginResponse } from "@wearemobi/satellite";
 import type {
+  AmendShiftCountInput,
   CashShift,
   CashShiftMovement,
   CashShiftReport,
   CashShiftSettings,
   CloseShiftInput,
+  CloseZInput,
+  FinishShiftInput,
+  FinishShiftResult,
   HandoffShiftInput,
   HandoffShiftResult,
   OpenShiftInput,
   RecordShiftMovementInput,
   ShiftApiAdapter,
   ShiftMode,
+  ZClosureReport,
+  ZPendingReport,
 } from "@wearemobi/pay/shift";
 import { useAuthStore } from "../store/auth";
 import {
@@ -116,14 +122,27 @@ export const api = createApiClient({
 
 export type { Cashier, PinLoginResponse };
 export type {
+  AmendShiftCountInput,
   CashShift,
   CashShiftMovement,
   CashShiftReport,
   CashShiftSettings,
+  CloseZInput,
+  FinishShiftInput,
+  FinishShiftResult,
   HandoffShiftInput,
   HandoffShiftResult,
   ShiftMode,
   ShiftMovementSummary,
+  ShiftPolicy,
+  ShiftPolicyPreset,
+  ShiftSettings,
+  ZClosure,
+  ZClosureReport,
+  ZClosureTotals,
+  ZOpenShiftSummary,
+  ZOperatorReport,
+  ZPendingReport,
 } from "@wearemobi/pay/shift";
 
 export type Customer = NonNullable<
@@ -492,6 +511,81 @@ export async function closeShift(
   );
 }
 
+// --- SPEC-WPAY14: operator X finish, audited amend-count and consolidated Z ---
+export async function finishShift(
+  shiftId: string,
+  input: FinishShiftInput,
+): Promise<FinishShiftResult> {
+  return shiftFetch<FinishShiftResult>(
+    `/v1/shifts/${encodeURIComponent(shiftId)}/finish`,
+    { method: "POST", body: JSON.stringify(input) },
+    "No se pudo finalizar el turno.",
+  );
+}
+
+export async function amendShiftCount(
+  shiftId: string,
+  input: AmendShiftCountInput,
+): Promise<FinishShiftResult> {
+  return shiftFetch<FinishShiftResult>(
+    `/v1/shifts/${encodeURIComponent(shiftId)}/amend-count`,
+    { method: "POST", body: JSON.stringify(input) },
+    "No se pudo corregir el conteo del turno.",
+  );
+}
+
+export async function fetchPendingFinishedShift(
+  operatorId: string,
+  emissionPoint = getCurrentEmissionPoint(useAuthStore.getState().businessId),
+): Promise<CashShift | null> {
+  const qs = new URLSearchParams({
+    status: "FINISHED",
+    operator_id: operatorId,
+    emission_point: emissionPoint,
+    limit: "10",
+  });
+  const data = await shiftFetch<{ items?: CashShift[] } | CashShift[]>(
+    `/v1/shifts?${qs.toString()}`,
+    {},
+    "No se pudo consultar el turno finalizado pendiente de Z.",
+  );
+  const rawItems = Array.isArray(data) ? data : (data?.items ?? []);
+  const items = rawItems.filter((item) => item.status === "FINISHED");
+  return items[0] ?? null;
+}
+
+export async function getPendingZ(
+  emissionPoint = getCurrentEmissionPoint(useAuthStore.getState().businessId),
+  businessId?: string,
+): Promise<ZPendingReport> {
+  const qs = new URLSearchParams({ emission_point: emissionPoint });
+  const trimmedBusinessId = businessId?.trim();
+  if (trimmedBusinessId) {
+    qs.set("business_id", trimmedBusinessId);
+  }
+  return shiftFetch<ZPendingReport>(
+    `/v1/shifts/z-pending?${qs.toString()}`,
+    {},
+    "No se pudo consultar el estado del Cierre Z.",
+  );
+}
+
+export async function closeZ(input: CloseZInput): Promise<ZClosureReport> {
+  return shiftFetch<ZClosureReport>(
+    "/v1/shifts/z-close",
+    { method: "POST", body: JSON.stringify(input) },
+    "No se pudo ejecutar el Cierre Z.",
+  );
+}
+
+export async function getZClosure(id: string): Promise<ZClosureReport> {
+  return shiftFetch<ZClosureReport>(
+    `/v1/shifts/z-closures/${encodeURIComponent(id)}`,
+    {},
+    "No se pudo consultar el Cierre Z.",
+  );
+}
+
 export function getCurrentEmissionPoint(businessId?: string): string {
   return getStoredEmissionPoint(businessId ?? "");
 }
@@ -506,6 +600,12 @@ export const shiftApiAdapter: ShiftApiAdapter = {
   openShift,
   recordShiftMovement,
   closeShift,
+  finishShift,
+  amendShiftCount,
+  fetchPendingFinishedShift,
+  getPendingZ,
+  closeZ,
+  getZClosure,
   fetchCashiers: async () => {
     const cashiers = await fetchCashiers();
     return cashiers
