@@ -60,8 +60,8 @@ export default function OrderQueuePanel({
   onRetry,
 }: Props) {
   return (
-    <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-border p-3">
+    <Card className="flex min-h-[18rem] min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border p-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Órdenes por cobrar</h2>
           <Badge variant="outline" className="font-mono text-[11px]">

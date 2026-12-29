@@ -309,8 +309,8 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
         onLogout={logout}
       />
 
-      <main className="min-h-0 flex-1 overflow-x-hidden p-3" style={{ zoom: scaleMultiplier(fontScale) }}>
-        <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-2">
+      <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3" style={{ zoom: scaleMultiplier(fontScale) }}>
+        <div className="grid min-h-full grid-cols-1 gap-3 lg:h-full lg:min-h-0 lg:grid-cols-2">
           <OrderQueuePanel
             orders={orders}
             selectedOrderId={selectedId}
@@ -326,7 +326,7 @@ export default function PayScreen({ theme, onToggleTheme }: Props) {
             error={error}
             onRetry={() => setRefreshToken((t) => t + 1)}
           />
-          <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          <div className="flex min-h-[18rem] min-w-0 flex-col gap-2">
             {detailError && (
               <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/15 px-3 py-2 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
