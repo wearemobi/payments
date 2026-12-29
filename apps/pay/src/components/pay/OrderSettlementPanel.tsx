@@ -21,14 +21,18 @@ import {
   type Order,
   type OrderCheckoutRequest,
   type OrderItem,
+  type TenantFiscalPolicy,
 } from "../../lib/api";
 import { useAuthStore } from "../../store/auth";
+import ReceiptDialog, { type ReceiptData } from "./ReceiptDialog";
 
 interface Props {
   order: Order | null;
   items: OrderItem[];
   itemsLoading: boolean;
   onSettled: () => void;
+  /** Tenant fiscal policy loaded from GET /v1/organization (SPEC-WPAY15). */
+  fiscalPolicy?: TenantFiscalPolicy;
   /** Optional receipt PDF export, delegated to the SDK screen. */
   onDownloadPdf?: () => void | Promise<void>;
   /** Optional receipt email delivery, delegated to the SDK screen. */
@@ -47,6 +51,13 @@ function mapPaymentMethod(method: SdkPaymentMethod): "CASH" | "CREDIT_CARD" | "T
       throw new Error("El método de pago Cheque no está disponible para este cobro.");
   }
 }
+
+const PAYMENT_METHOD_LABELS: Record<SdkPaymentMethod, string> = {
+  CASH: "Efectivo",
+  CARD: "Tarjeta",
+  TRANSFER: "Transferencia",
+  CHECK: "Cheque",
+};
 
 function toCustomerOption(customer: Customer): CustomerOption {
   const id =
@@ -79,12 +90,16 @@ export default function OrderSettlementPanel({
   items,
   itemsLoading,
   onSettled,
+  fiscalPolicy,
   onDownloadPdf,
   onSendEmail,
 }: Props) {
   const activeBusinessId = useAuthStore((state) => state.businessId);
+  const operatorName = useAuthStore((state) => state.operatorName);
   const [receipt, setReceipt] = useState<ReceiptSummary | null>(null);
+  const [ticketReceipt, setTicketReceipt] = useState<ReceiptData | null>(null);
 
+  const allowDeferredDte = fiscalPolicy?.allowDeferredDte === true;
   const orderTotal = order?.total_amount ?? 0;
 
   async function handleSearchCustomers(term: string): Promise<CustomerOption[]> {
@@ -138,22 +153,69 @@ export default function OrderSettlementPanel({
       newIdempotencyKey(),
     );
 
-    setReceipt({
-      status: receiptStatus(response.fiscal_document?.mh_status),
-      documentType: submission.documentType,
-      totalScaled: totals.requiredScaled,
-      controlNumber: response.fiscal_document?.control_number,
-      tipScaled: scaledFromMoney(response.tip_amount, submission.tipScaled),
-      changeDueScaled: scaledFromMoney(
-        response.change_amount,
-        totals.changeDueScaled,
-      ),
-      customerName:
-        submission.documentType === "03"
-          ? submission.customer?.name
-          : undefined,
-      issuedAt: new Date().toISOString(),
-    });
+    const issuedAt = new Date().toISOString();
+    const tipScaled = scaledFromMoney(response.tip_amount, submission.tipScaled);
+    const changeDueScaled = scaledFromMoney(
+      response.change_amount,
+      totals.changeDueScaled,
+    );
+    const totalPaidScaled = scaledFromMoney(
+      response.total_paid,
+      submission.totalPaidScaled,
+    );
+
+    if (submission.documentType === "NONE") {
+      setReceipt(null);
+      setTicketReceipt({
+        orderId: order.id,
+        displayId: response.display_id ?? order.display_id,
+        status: "ticket",
+        documentType: "NONE",
+        totalPaid: totalPaidScaled,
+        changeDue: changeDueScaled,
+        tipAmount: tipScaled,
+        requiredAmount: totals.requiredScaled,
+        paymentMethod: submission.payments
+          .map((line) => PAYMENT_METHOD_LABELS[line.method])
+          .join(" + "),
+        issuedAt,
+        subtotal: order.subtotal ?? orderTotal,
+        taxAmount: order.tax_total,
+        items: items.map((item) => ({
+          description: item.name ?? item.sku ?? "Ítem",
+          quantity: item.quantity ?? 0,
+          unitPrice: item.unit_price ?? 0,
+          lineTotal:
+            item.line_total ??
+            Math.round(
+              ((item.quantity ?? 0) * (item.unit_price ?? 0)) / 10000,
+            ),
+        })),
+        businessName: fiscalPolicy?.tradeName ?? fiscalPolicy?.legalName,
+        emissionPoint: getCurrentEmissionPoint(activeBusinessId),
+        operatorName,
+        issuerName: fiscalPolicy?.legalName,
+        issuerTradeName: fiscalPolicy?.tradeName,
+        issuerNit: fiscalPolicy?.nit,
+        issuerNrc: fiscalPolicy?.nrc,
+        issuerAddress: fiscalPolicy?.address,
+      });
+    } else {
+      setTicketReceipt(null);
+      setReceipt({
+        status: receiptStatus(response.fiscal_document?.mh_status),
+        documentType: submission.documentType,
+        totalScaled: totals.requiredScaled,
+        controlNumber: response.fiscal_document?.control_number,
+        tipScaled,
+        changeDueScaled,
+        customerName:
+          submission.documentType === "03"
+            ? submission.customer?.name
+            : undefined,
+        issuedAt,
+      });
+    }
     onSettled();
   }
 
@@ -216,6 +278,7 @@ export default function OrderSettlementPanel({
               <PaymentForm
                 totalScaled={orderTotal}
                 showDocumentType
+                showSkipDte={allowDeferredDte}
                 showTip
                 showMixedPayments
                 onSearchCustomers={handleSearchCustomers}
@@ -251,6 +314,13 @@ export default function OrderSettlementPanel({
             />
           </div>
         </div>
+      )}
+
+      {ticketReceipt && (
+        <ReceiptDialog
+          receipt={ticketReceipt}
+          onClose={() => setTicketReceipt(null)}
+        />
       )}
     </>
   );

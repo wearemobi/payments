@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OrderQueuePanel from "../src/components/pay/OrderQueuePanel";
 import OrderSettlementPanel from "../src/components/pay/OrderSettlementPanel";
-import { classifyOrderOrigin, fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order, type OrderItem } from "../src/lib/api";
+import { classifyOrderOrigin, fetchTenantFiscalPolicy, fetchUnpaidOrders, matchesOrigin, submitOrderCheckout, type Order, type OrderItem } from "../src/lib/api";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
@@ -405,5 +405,127 @@ describe("SPEC-WPAY7 settlement adoption", () => {
         }),
       }),
     );
+  });
+});
+
+describe("SPEC-WPAY15 cobro sin DTE y ticket interno", () => {
+  afterEach(() => {
+    cleanup();
+    apiMock.get.mockReset();
+    apiMock.post.mockReset();
+  });
+
+  it("oculta Sin DTE cuando allow_deferred_dte = false", async () => {
+    apiMock.get.mockResolvedValueOnce({
+      data: {
+        legal_name: "Mobi Coffee S.A. de C.V.",
+        fiscal_metadata: { allow_deferred_dte: false },
+      },
+      error: null,
+    });
+    const policy = await fetchTenantFiscalPolicy();
+    expect(apiMock.get).toHaveBeenCalledWith(
+      "/v1/organization",
+      expect.objectContaining({
+        params: expect.objectContaining({
+          header: expect.objectContaining({ "X-Tenant-Id": expect.any(String) }),
+        }),
+      }),
+    );
+    expect(policy.allowDeferredDte).toBe(false);
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={vi.fn()}
+        fiscalPolicy={policy}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Sin DTE · Ticket" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("fetchTenantFiscalPolicy falla cerrado ante error o excepción", async () => {
+    apiMock.get.mockResolvedValueOnce({
+      data: null,
+      error: { message: "unavailable" },
+    });
+    expect((await fetchTenantFiscalPolicy()).allowDeferredDte).toBe(false);
+
+    apiMock.get.mockRejectedValueOnce(new Error("network down"));
+    expect((await fetchTenantFiscalPolicy()).allowDeferredDte).toBe(false);
+  });
+
+  it("permite cobrar Sin DTE · Ticket y renderiza el ticket térmico no fiscal", async () => {
+    apiMock.get.mockResolvedValueOnce({
+      data: {
+        legal_name: "Mobi Coffee S.A. de C.V.",
+        commercial_name: "Mobi Coffee",
+        tax_id: "06142507861023",
+        fiscal_metadata: {
+          allow_deferred_dte: true,
+          nit: "0614-250786-102-3",
+          nrc: "123456-7",
+          direccion: { complemento: "San Salvador" },
+        },
+      },
+      error: null,
+    });
+    const policy = await fetchTenantFiscalPolicy();
+    expect(policy.allowDeferredDte).toBe(true);
+
+    apiMock.post.mockResolvedValueOnce({
+      data: {
+        order_id: "o1",
+        display_id: "#ORD-1",
+        total_amount: "25.0000",
+        total_paid: "25.0000",
+        change_amount: "0.0000",
+        tip_amount: "0.0000",
+      },
+      error: null,
+    });
+
+    render(
+      <OrderSettlementPanel
+        order={order}
+        items={items}
+        itemsLoading={false}
+        onSettled={vi.fn()}
+        fiscalPolicy={policy}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sin DTE · Ticket" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar Cobro" }));
+
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledTimes(1));
+    const call = apiMock.post.mock.calls[0] as [string, { body: Record<string, unknown> }];
+    expect(call[0]).toBe("/v1/orders/{id}/checkout");
+    expect(call[1].body.document_type).toBe("NONE");
+    expect(call[1].body.customer).toBeUndefined();
+
+    expect(
+      await screen.findByText("Pago registrado · Ticket Interno"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Ticket Interno · Sin DTE (No Fiscal)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Documento interno · Pendiente de DTE"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Comprobante interno no válido para crédito fiscal"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/NIT: 0614-250786-102-3/)).toBeInTheDocument();
+    expect(screen.queryByText(/Estado MH/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Control:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Descargar PDF" }),
+    ).not.toBeInTheDocument();
   });
 });
