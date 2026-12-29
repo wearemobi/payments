@@ -17,6 +17,12 @@ const shiftAdapter: ShiftApiAdapter = {
   openShift: vi.fn(),
   recordShiftMovement: vi.fn(),
   closeShift: vi.fn(),
+  finishShift: vi.fn(),
+  amendShiftCount: vi.fn(),
+  fetchPendingFinishedShift: vi.fn(async () => null),
+  getPendingZ: vi.fn(),
+  closeZ: vi.fn(),
+  getZClosure: vi.fn(),
   fetchCashiers: apiMock.fetchCashiers,
   handoffShift: apiMock.handoffShift,
 };
